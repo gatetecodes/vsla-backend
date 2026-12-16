@@ -20,6 +20,7 @@
 		"tenant:create": "tsx --env-file-if-exists=.env src/database/admin-cli.ts tenant:create",
 		"admin:code": "tsx --env-file-if-exists=.env src/database/admin-cli.ts admin:code",
 		"tenant:branding": "tsx --env-file-if-exists=.env src/database/admin-cli.ts tenant:branding",
+		"phone:code": "tsx --env-file-if-exists=.env src/database/admin-cli.ts phone:code",
 		"openapi": "nest build && node dist/export-openapi.js openapi.json",
 		"lint": "biome check .",
 		"format": "biome check --write .",

@@ -6,6 +6,9 @@
  * Each prints an 8-digit portal code; the admin opens the portal's setup page, sets a password and enrols TOTP.
  *   pnpm tenant:branding --tenant RDI --logo-on-dark dark.svg --logo-on-light light.svg [--display-name "…"]
  * stores the logos in the tenant's settings (see `brandingFile`), so the app shows them offline too.
+ *   pnpm phone:code --tenant RDI --phone 0788123456 [--name "Uwase Diane" --role champion --group KG-001]
+ * prints a 6-digit phone code (30 minutes) for whoever has that phone, creating them first if --name is given
+ * (a champion joins --group, or the tenant's first group). Staff normally do this from the portal's Users page.
  * Everything else (more staff, groups, champions) is done in the portal.
  */
 import { readFile } from 'node:fs/promises';
@@ -14,12 +17,13 @@ import { parseArgs } from 'node:util';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { normaliseEmail } from '../common/auth/credentials.js';
+import { normaliseEmail, normalisePhone } from '../common/auth/credentials.js';
 import { newId } from '../common/ids.js';
+import { PiiService } from '../common/pii.service.js';
 import { codeKeys, issueCode } from '../modules/identity/codes.js';
 import * as schema from './schema/index.js';
 
-const { tenants, users } = schema;
+const { groups, tenants, userGroups, users } = schema;
 
 function env(name: string): string {
 	const v = process.env[name];
@@ -45,6 +49,9 @@ async function main() {
 			'logo-on-dark': { type: 'string' },
 			'logo-on-light': { type: 'string' },
 			'display-name': { type: 'string' },
+			phone: { type: 'string' },
+			role: { type: 'string', default: 'champion' },
+			group: { type: 'string' },
 		},
 	});
 	const keys = codeKeys(Buffer.from(env('PII_KEY'), 'base64'));
@@ -109,8 +116,44 @@ async function main() {
 				.returning({ id: tenants.id });
 			if (!t) throw new Error(`no tenant ${code}`);
 			console.log(`tenant ${code}: branding updated (${Object.keys(branding).join(', ')})`);
+		} else if (command === 'phone:code') {
+			const code = a.tenant?.trim().toUpperCase();
+			const wanted = a.phone ? normalisePhone(a.phone) : null;
+			if (!code || !a.phone || !wanted) throw new Error('needs --tenant and a full --phone');
+			if (!['champion', 'field_officer'].includes(a.role as string)) throw new Error('--role is champion or field_officer');
+			const pii = new PiiService({ get: () => env('PII_KEY') } as never);
+			const result = await db.transaction(async (tx) => {
+				const [t] = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.code, code));
+				if (!t) throw new Error(`no tenant ${code}`);
+				await tx.execute(sql`select set_config('app.tenant_id', ${t.id}, true)`);
+				const withPhones = await tx
+					.select({ id: users.id, name: users.name, role: users.role, phone: users.phone })
+					.from(users)
+					.where(and(eq(users.tenantId, t.id), sql`${users.phone} is not null`));
+				let user = withPhones.find((u) => u.phone && normalisePhone(pii.decrypt(u.phone)) === wanted);
+				if (user && !['champion', 'field_officer'].includes(user.role))
+					throw new Error(`${user.name} is ${user.role}: phones are for champions and field officers`);
+				if (!user) {
+					if (!a.name) throw new Error(`nobody in ${code} has that phone; add --name to create them`);
+					const id = newId();
+					await tx
+						.insert(users)
+						.values({ id, tenantId: t.id, name: a.name.trim(), role: a.role as string, phone: pii.encrypt(a.phone as string) });
+					if (a.role === 'champion') {
+						const [g] = a.group
+							? await tx.select({ id: groups.id }).from(groups).where(eq(groups.code, a.group))
+							: await tx.select({ id: groups.id }).from(groups).orderBy(groups.code).limit(1);
+						if (!g) throw new Error(a.group ? `no group ${a.group} in ${code}` : `${code} has no groups yet`);
+						await tx.insert(userGroups).values({ tenantId: t.id, userId: id, groupId: g.id });
+					}
+					user = { id, name: a.name.trim(), role: a.role as string, phone: null };
+				}
+				const issued = await issueCode(tx, keys, { tenantId: t.id, userId: user.id, purpose: 'device', lookupValue: a.phone as string });
+				return { ...issued, name: user.name };
+			});
+			console.log(`phone code for ${result.name} (${a.phone}): ${result.code} (valid until ${result.expiresAt.toISOString()})`);
 		} else {
-			throw new Error('commands: tenant:create, admin:code, tenant:branding');
+			throw new Error('commands: tenant:create, admin:code, tenant:branding, phone:code');
 		}
 	} finally {
 		await pool.end();
