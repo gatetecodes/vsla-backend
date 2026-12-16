@@ -50,6 +50,6 @@ The e2e suite creates its own database, runs the migrations, and checks sync end
 
 ## Deploy (Coolify)
 
-One image, three commands: `node dist/main.js` (API), `node dist/worker.js` (worker), `node dist/database/migrate.js` (pre-deploy, with `MIGRATION_DATABASE_URL`). Health checks: `/health/live` and `/health`. See `vsla-infra` for the server, database roles, backups and the Coolify runbook.
+One image, three commands: `node dist/main.js` (API), `node dist/worker.js` (worker), `node dist/database/migrate.js` (deploy step: migrations with `MIGRATION_DATABASE_URL`, the `vsla_api` role with `APP_DB_PASSWORD`, demo data with `SEED_DEMO=true` outside production). Health checks: `/health/live` and `/health`. CI pushes the image to GHCR; `vsla-infra/coolify` runs it as a Coolify stack.
 
 `openapi.json` is the contract for `vsla-mobile` and `vsla-web`; they generate typed clients from it.

@@ -2,7 +2,7 @@
 # One image for the API and the worker:
 #   API:     node dist/main.js        (default)
 #   Worker:  node dist/worker.js
-#   Migrate: node dist/database/migrate.js   (Coolify pre-deploy command, with MIGRATION_DATABASE_URL)
+#   Migrate: node dist/database/migrate.js   (the stack's one-shot migrate service; see vsla-infra/coolify)
 #
 # While @vsla/rules is a path dependency (link:../vsla-rules), pass it as a named build context:
 #   docker build --build-context rules=../vsla-rules -t vsla-api .

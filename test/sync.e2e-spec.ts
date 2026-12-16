@@ -12,10 +12,13 @@ import { uuidv7 } from 'uuidv7';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TokenService } from '../src/common/auth/token.service.js';
 import { runMigrations } from '../src/database/migrate.js';
+import { ensureAppRole } from '../src/database/roles.js';
 import { DEMO, seed } from '../src/database/seed.js';
 
 const OWNER = process.env.TEST_OWNER_URL;
 const DB_NAME = `vsla_e2e_${process.pid}`;
+const APP_ROLE = 'vsla_api_test';
+const APP_PASSWORD = 'e2e-app-role-password';
 const OTHER = { tenantId: '0193b000-0000-7000-8000-000000000001', tenantCode: 'OTHER', groupId: '0193b000-0000-7000-8000-000000000010' };
 const [jeanne, alice, eric] = DEMO.members.map(([id]) => id);
 
@@ -47,18 +50,13 @@ describe.skipIf(!OWNER)('sync (e2e)', () => {
 		ownerUrl = withDb(OWNER as string, DB_NAME);
 		await runMigrations(ownerUrl);
 
-		const owner = new pg.Client({ connectionString: ownerUrl });
-		await owner.connect();
-		await owner.query(
-			`do $$ begin if not exists (select 1 from pg_roles where rolname = 'vsla_api_test') then create role vsla_api_test login password 'test' in role vsla_app; end if; end $$;`,
-		);
-		await owner.end();
+		await ensureAppRole(ownerUrl, APP_PASSWORD, APP_ROLE);
 		await seed(ownerUrl);
 		await seed(ownerUrl, OTHER);
 
 		const appUrl = new URL(ownerUrl);
-		appUrl.username = 'vsla_api_test';
-		appUrl.password = 'test';
+		appUrl.username = APP_ROLE;
+		appUrl.password = APP_PASSWORD;
 		Object.assign(process.env, {
 			DATABASE_URL: appUrl.toString(),
 			JWT_SECRET: 'e2e-secret-e2e-secret-e2e-secret-0000',
@@ -88,6 +86,20 @@ describe.skipIf(!OWNER)('sync (e2e)', () => {
 
 	const meetingId = uuidv7();
 	const shareId = uuidv7();
+
+	it('sets up the app role idempotently, inside vsla_app and unable to bypass row-level security', async () => {
+		await ensureAppRole(ownerUrl, APP_PASSWORD, APP_ROLE);
+		const owner = new pg.Client({ connectionString: ownerUrl });
+		await owner.connect();
+		const { rows } = await owner.query(
+			`select r.rolcanlogin, r.rolbypassrls, r.rolsuper, pg_has_role(r.rolname, 'vsla_app', 'member') as in_app
+			 from pg_roles r where r.rolname = $1`,
+			[APP_ROLE],
+		);
+		await owner.end();
+		expect(rows).toEqual([{ rolcanlogin: true, rolbypassrls: false, rolsuper: false, in_app: true }]);
+		await expect(ensureAppRole(ownerUrl, 'short', APP_ROLE)).rejects.toThrow('at least 16');
+	});
 
 	it('accepts a meeting with shares, then treats a resend as a duplicate', async () => {
 		const records = [

@@ -15,10 +15,16 @@ export const envSchema = z.object({
 	JWT_ISSUER: z.string().default('vsla-api'),
 	/** Data key for personal fields until OpenBao is wired in. Never reuse across tenants in production. */
 	PII_KEY: base64Key,
+	/** Browser origins allowed to call the API. Unset: the Vite dev server in development, none in production (the portal proxies the API on its own origin). */
 	CORS_ORIGINS: z
 		.string()
-		.default('http://localhost:5173')
-		.transform((v) => v.split(',').map((s) => s.trim())),
+		.optional()
+		.transform((v) =>
+			(v ?? '')
+				.split(',')
+				.map((s) => s.trim())
+				.filter(Boolean),
+		),
 	/** Lowest app version allowed to sync; older devices get a clear upgrade message. */
 	MIN_APP_VERSION: z.string().default('0.1.0'),
 	/** Your existing Cloudflare Worker in front of R2. Non-personal files only (audio packs, branding). */
@@ -36,7 +42,10 @@ export const envSchema = z.object({
 export type Env = z.infer<typeof envSchema>;
 
 export function validateEnv(raw: Record<string, unknown>): Env {
-	const parsed = envSchema.safeParse(raw);
+	// Deploy tools (Coolify, compose) pass unset optional variables as empty strings: treat those as unset.
+	const given = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== ''));
+	if (given.CORS_ORIGINS === undefined && given.NODE_ENV !== 'production') given.CORS_ORIGINS = 'http://localhost:5173';
+	const parsed = envSchema.safeParse(given);
 	if (!parsed.success) {
 		const lines = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
 		throw new Error(`Invalid environment:\n${lines}`);
