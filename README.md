@@ -10,10 +10,19 @@ Clone `vsla-rules` beside this repo and build it first (`pnpm install && pnpm bu
 cp .env.example .env            # then set JWT_SECRET and PII_KEY
 docker compose up -d            # PostgreSQL 17 and Redis 7
 pnpm install
-pnpm db:migrate && pnpm db:seed # schema, row-level security, demo tenant RDI
+pnpm dev:setup                  # schema, demo tenant RDI, logins; prints how to sign in
 pnpm start:dev                  # http://localhost:3000/docs
 pnpm worker:dev                 # notifications queue (second terminal)
 ```
+
+`pnpm dev:setup` leaves you ready to try everything (development only; it refuses production and any database that is not on this machine). Run it again whenever you pull new migrations.
+
+| To try | Sign in with |
+| --- | --- |
+| Portal (`vsla-web`, organisation code `RDI`) | `admin@rdi.test`, `programme@rdi.test` or `officer@rdi.test`, password `rdi-demo-password`, then the authenticator code `pnpm dev:login` prints (or add the printed secret to an authenticator app once) |
+| App, first sign-in | `0788000001` (Mukamana Jeanne, champion of Twisungane) or `0788000002` (Mugisha Patrick, field officer), with the phone code `pnpm dev:login` prints. Codes work once, for 30 minutes |
+
+`pnpm dev:login` prints all of this again with fresh codes. `pnpm dev:reset` drops the local database and starts again.
 
 Sign in for real: create a tenant and its first admin, then open the portal's setup page with the printed code (password, then an authenticator app):
 

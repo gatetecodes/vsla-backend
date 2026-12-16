@@ -11,8 +11,6 @@
  * (a champion joins --group, or the tenant's first group). Staff normally do this from the portal's Users page.
  * Everything else (more staff, groups, champions) is done in the portal.
  */
-import { readFile } from 'node:fs/promises';
-import { extname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -21,6 +19,7 @@ import { normaliseEmail, normalisePhone } from '../common/auth/credentials.js';
 import { newId } from '../common/ids.js';
 import { PiiService } from '../common/pii.service.js';
 import { codeKeys, issueCode } from '../modules/identity/codes.js';
+import { brandingFile } from './branding.js';
 import * as schema from './schema/index.js';
 
 const { groups, tenants, userGroups, users } = schema;
@@ -158,22 +157,6 @@ async function main() {
 	} finally {
 		await pool.end();
 	}
-}
-
-const LOGO_TYPES: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp' };
-/** Logos are small: kept inline so the app has them offline (the PIN screen shows one) and no file store is needed. */
-const MAX_LOGO_BYTES = 48 * 1024;
-
-/** A logo file as a data URL. SVGs must be plain drawings: no scripts, event handlers or external references. */
-async function brandingFile(path: string): Promise<string> {
-	const type = LOGO_TYPES[extname(path).toLowerCase()];
-	if (!type) throw new Error(`${path}: logos must be .svg, .png or .webp`);
-	const bytes = await readFile(path);
-	if (bytes.length > MAX_LOGO_BYTES) throw new Error(`${path}: ${bytes.length} bytes; logos must be under ${MAX_LOGO_BYTES / 1024} KB`);
-	if (type === 'image/svg+xml' && /<script|\son\w+\s*=|(?:href|src)\s*=\s*["'](?!#)|<foreignObject/i.test(bytes.toString('utf8'))) {
-		throw new Error(`${path}: the SVG has scripts, event handlers or external references`);
-	}
-	return `data:${type};base64,${bytes.toString('base64')}`;
 }
 
 main().catch((e: Error) => {
