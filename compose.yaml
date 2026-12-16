@@ -1,0 +1,20 @@
+# Local development: PostgreSQL and Redis. `docker compose up -d`, then `pnpm db:migrate && pnpm db:seed`.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: vsla
+    ports: ['5432:5432']
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init-roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+  redis:
+    image: redis:7-alpine
+    ports: ['6379:6379']
+
+volumes:
+  pgdata:

@@ -1,0 +1,55 @@
+# vsla-api
+
+API and background workers for the VSLA platform: offline sync, the append-only ledger, multi-tenancy with row-level security, and the member SMS foundation (switched off). NestJS 12 on PostgreSQL and Redis; calculations from `@vsla/rules`.
+
+## Run it locally
+
+Clone `vsla-rules` beside this repo and build it first (`pnpm install && pnpm build` there).
+
+```sh
+cp .env.example .env            # then set JWT_SECRET and PII_KEY
+docker compose up -d            # PostgreSQL 17 and Redis 7
+pnpm install
+pnpm db:migrate && pnpm db:seed # schema, row-level security, demo tenant RDI
+pnpm start:dev                  # http://localhost:3000/docs
+pnpm worker:dev                 # notifications queue (second terminal)
+```
+
+Get a development token (only when `ENABLE_DEV_AUTH=true`, refused in production):
+
+```sh
+curl -s localhost:3000/v1/auth/dev-token -H 'content-type: application/json' \
+  -d '{"tenantCode":"RDI","userId":"0193a000-0000-7000-8000-000000000020"}'
+```
+
+## What is here
+
+| Area | Where | Status |
+| --- | --- | --- |
+| Schema: tenants, groups, members (personal fields encrypted apart), cycles, versioned constitutions, meetings, attendance, ledger, loans, installments, consent, users, devices, audit, change log, flags, notifications | `src/database/schema`, `drizzle/` | Done |
+| Row-level security on every tenant table, append-only grants on ledger, audit and receipts | `drizzle/0001_rls.sql` | Done, tested |
+| Sync: `POST /v1/sync/push` (idempotent, per-record accepted / duplicate / flagged / rejected), `GET /v1/sync/pull` (cursor) | `src/modules/sync` | Done, tested |
+| Ledger: double-entry postings from the rules package, per-group hash chain, server re-check of device figures | `src/modules/ledger` | Done, tested |
+| Flags: duplicate meeting, cash difference, over-limit loan, rules mismatch, clock skew | `src/modules/sync` | Done |
+| Member SMS: outbox, templates, `SmsPort` with a dry-run adapter, `sms` flag per tenant and group, BullMQ worker | `src/modules/notifications` | Foundation done; provider adapter when funded |
+| File storage through your `upload-r2-assets` Worker (non-personal files only) | `src/modules/storage` | Done |
+| Hash-chained audit log | `src/modules/audit` | Service done; wire into admin actions |
+| Auth: JWT guard, roles, group scope | `src/common/auth` | Dev tokens only; activation codes, device keys and refresh tokens next |
+| Loans approval, cycles and share-out, corrections (maker-checker), reporting schema, statements (PDF + QR), integrations | — | Next, in the weeks 6–9 build |
+
+## Tests
+
+```sh
+pnpm test        # unit
+TEST_OWNER_URL=postgres://postgres:postgres@localhost:5432/postgres pnpm test:e2e
+```
+
+It uses `REDIS_URL` (default `redis://localhost:6379`). If your local Redis has a password, pass the same `REDIS_URL` as in `.env`; otherwise queuing SMS receipts fails and the meeting-close test sees `rejected` instead of `flagged`.
+
+The e2e suite creates its own database, runs the migrations, and checks sync end to end, cross-tenant isolation, row-level security with no tenant set, and that the app role cannot update a ledger entry.
+
+## Deploy (Coolify)
+
+One image, three commands: `node dist/main.js` (API), `node dist/worker.js` (worker), `node dist/database/migrate.js` (pre-deploy, with `MIGRATION_DATABASE_URL`). Health checks: `/health/live` and `/health`. See `vsla-infra` for the server, database roles, backups and the Coolify runbook.
+
+`openapi.json` is the contract for `vsla-mobile` and `vsla-web`; they generate typed clients from it.

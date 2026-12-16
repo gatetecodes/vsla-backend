@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: vsla-api
+      # @vsla/rules is linked by path until it is published; check it out beside this repo.
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/vsla-rules
+          token: ${{ secrets.RULES_REPO_TOKEN }}
+          path: vsla-rules
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: vsla-api/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile && pnpm build
+        working-directory: vsla-rules
+      - run: pnpm install --frozen-lockfile
+        working-directory: vsla-api
+      - run: pnpm lint && pnpm typecheck && pnpm test
+        working-directory: vsla-api
+      # Tests run on synthetic data only, so CI can run outside Rwanda.
+      - run: pnpm test:e2e
+        working-directory: vsla-api
+        env:
+          TEST_OWNER_URL: postgres://postgres:postgres@localhost:5432/postgres
+          REDIS_URL: redis://localhost:6379
+      - name: OpenAPI spec is up to date
+        working-directory: vsla-api
+        run: pnpm openapi && git diff --exit-code openapi.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openapi
+          path: vsla-api/openapi.json
