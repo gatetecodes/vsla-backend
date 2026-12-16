@@ -4,8 +4,12 @@
  *     --admin-name "Jane Admin" --admin-email jane@example.rw
  *   pnpm admin:code --tenant RDI --email jane@example.rw      (a new setup code: lost password or authenticator)
  * Each prints an 8-digit portal code; the admin opens the portal's setup page, sets a password and enrols TOTP.
+ *   pnpm tenant:branding --tenant RDI --logo-on-dark dark.svg --logo-on-light light.svg [--display-name "…"]
+ * stores the logos in the tenant's settings (see `brandingFile`), so the app shows them offline too.
  * Everything else (more staff, groups, champions) is done in the portal.
  */
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -38,6 +42,9 @@ async function main() {
 			'admin-email': { type: 'string' },
 			tenant: { type: 'string' },
 			email: { type: 'string' },
+			'logo-on-dark': { type: 'string' },
+			'logo-on-light': { type: 'string' },
+			'display-name': { type: 'string' },
 		},
 	});
 	const keys = codeKeys(Buffer.from(env('PII_KEY'), 'base64'));
@@ -85,12 +92,45 @@ async function main() {
 				return issueCode(tx, keys, { tenantId: t.id, userId: u.id, purpose: 'portal', lookupValue: email });
 			});
 			console.log(`setup code for ${email}: ${result.code} (valid until ${result.expiresAt.toISOString()})`);
+		} else if (command === 'tenant:branding') {
+			const code = a.tenant?.trim().toUpperCase();
+			if (!code) throw new Error('needs --tenant, and --logo-on-dark, --logo-on-light or --display-name');
+			const branding: Record<string, string> = {};
+			if (a['logo-on-dark']) branding.logoOnDarkUrl = await brandingFile(a['logo-on-dark']);
+			if (a['logo-on-light']) branding.logoOnLightUrl = await brandingFile(a['logo-on-light']);
+			if (a['display-name']) branding.displayName = a['display-name'].trim();
+			if (!Object.keys(branding).length) throw new Error('nothing to change: give --logo-on-dark, --logo-on-light or --display-name');
+			const [t] = await db
+				.update(tenants)
+				.set({
+					settings: sql`jsonb_set(${tenants.settings}, '{branding}', coalesce(${tenants.settings}->'branding', '{}'::jsonb) || ${JSON.stringify(branding)}::jsonb)`,
+				})
+				.where(eq(tenants.code, code))
+				.returning({ id: tenants.id });
+			if (!t) throw new Error(`no tenant ${code}`);
+			console.log(`tenant ${code}: branding updated (${Object.keys(branding).join(', ')})`);
 		} else {
-			throw new Error('commands: tenant:create, admin:code');
+			throw new Error('commands: tenant:create, admin:code, tenant:branding');
 		}
 	} finally {
 		await pool.end();
 	}
+}
+
+const LOGO_TYPES: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp' };
+/** Logos are small: kept inline so the app has them offline (the PIN screen shows one) and no file store is needed. */
+const MAX_LOGO_BYTES = 48 * 1024;
+
+/** A logo file as a data URL. SVGs must be plain drawings: no scripts, event handlers or external references. */
+async function brandingFile(path: string): Promise<string> {
+	const type = LOGO_TYPES[extname(path).toLowerCase()];
+	if (!type) throw new Error(`${path}: logos must be .svg, .png or .webp`);
+	const bytes = await readFile(path);
+	if (bytes.length > MAX_LOGO_BYTES) throw new Error(`${path}: ${bytes.length} bytes; logos must be under ${MAX_LOGO_BYTES / 1024} KB`);
+	if (type === 'image/svg+xml' && /<script|\son\w+\s*=|(?:href|src)\s*=\s*["'](?!#)|<foreignObject/i.test(bytes.toString('utf8'))) {
+		throw new Error(`${path}: the SVG has scripts, event handlers or external references`);
+	}
+	return `data:${type};base64,${bytes.toString('base64')}`;
 }
 
 main().catch((e: Error) => {
