@@ -1,12 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { jwtVerify, SignJWT } from 'jose';
+import { type JWTPayload, jwtVerify, SignJWT } from 'jose';
 import type { Env } from '../../config/env.js';
 import { type Principal, ROLES, type Role } from './principal.js';
 
+/** Lifetimes: the app refreshes with a device-key assertion; portal staff sign in again after a working day. */
+export const ACCESS_TTL = { device: '15m', portal: '8h', enrol: '10m' } as const;
+
 /**
- * Short-lived access tokens. Production adds device-bound refresh tokens and request signing
- * with the device key (design: Security controls); this service is where they plug in.
+ * Access tokens (HS256, server-only secret). App tokens carry the device registration (`did`) and are minted only from
+ * an assertion signed with that device's key (SessionService); portal tokens follow password and TOTP. Enrolment
+ * tokens are scoped to setting up TOTP and are refused everywhere else.
  */
 @Injectable()
 export class TokenService {
@@ -28,8 +32,30 @@ export class TokenService {
 			.sign(this.key);
 	}
 
+	/** Proves password (or setup code) was checked, for the TOTP enrolment step only. */
+	signEnrol(p: Principal): Promise<string> {
+		return new SignJWT({ tid: p.tenantId, role: p.role, scope: 'totp_enrol' })
+			.setProtectedHeader({ alg: 'HS256' })
+			.setSubject(p.userId)
+			.setIssuer(this.issuer)
+			.setIssuedAt()
+			.setExpirationTime(ACCESS_TTL.enrol)
+			.sign(this.key);
+	}
+
+	async verifyEnrol(token: string): Promise<Principal> {
+		const { payload } = await jwtVerify(token, this.key, { issuer: this.issuer, algorithms: ['HS256'] });
+		if (payload.scope !== 'totp_enrol') throw new Error('not an enrolment token');
+		return this.principal(payload);
+	}
+
 	async verify(token: string): Promise<Principal> {
 		const { payload } = await jwtVerify(token, this.key, { issuer: this.issuer, algorithms: ['HS256'] });
+		if (payload.scope !== undefined) throw new Error('scoped token');
+		return this.principal(payload);
+	}
+
+	private principal(payload: JWTPayload): Principal {
 		const role = payload.role as Role;
 		if (!payload.sub || typeof payload.tid !== 'string' || !ROLES.includes(role)) throw new Error('malformed token');
 		return { userId: payload.sub, tenantId: payload.tid, role, ...(typeof payload.did === 'string' ? { deviceId: payload.did } : {}) };

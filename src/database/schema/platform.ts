@@ -1,17 +1,58 @@
-import { bigserial, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { createdAt, id, tenantId } from './columns.js';
+import { sql } from 'drizzle-orm';
+import { bigserial, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bytea, createdAt, id, tenantId } from './columns.js';
 
-/** member | champion | field_officer | programme_staff | admin (FG §3). */
-export const users = pgTable('users', {
-	id: id(),
-	tenantId: tenantId(),
-	name: text('name').notNull(),
-	role: text('role').notNull(),
-	phone: text('phone'),
-	email: text('email'),
-	status: text('status').notNull().default('active'),
-	createdAt: createdAt(),
-});
+/**
+ * member | champion | field_officer | programme_staff | admin (FG §3).
+ * App users activate a phone with a code; portal staff sign in with email, password and TOTP.
+ */
+export const users = pgTable(
+	'users',
+	{
+		id: id(),
+		tenantId: tenantId(),
+		name: text('name').notNull(),
+		role: text('role').notNull(),
+		/** Encrypted (PiiService); activation codes are matched by a keyed hash of it, never by the number itself. */
+		phone: bytea('phone_enc'),
+		/** Work email, lower-case; the portal sign-in name. */
+		email: text('email'),
+		passwordHash: text('password_hash'),
+		/** Encrypted TOTP secret; required for every portal sign-in once enrolled. */
+		totpSecret: bytea('totp_secret_enc'),
+		totpEnabledAt: timestamp('totp_enabled_at', { withTimezone: true }),
+		/** Last accepted TOTP time step, so a code cannot be used twice. */
+		totpLastStep: integer('totp_last_step'),
+		lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+		status: text('status').notNull().default('active'),
+		createdAt: createdAt(),
+	},
+	(t) => [uniqueIndex('users_tenant_email_idx').on(t.tenantId, t.email).where(sql`${t.email} is not null`)],
+);
+
+/**
+ * One-time codes from staff: `device` codes activate the app on a phone (6 digits, typed with the phone number);
+ * `portal` codes let staff set their password and TOTP. Looked up before the tenant is known, so this table is not
+ * under row-level security, like the tenant directory; it holds only keyed hashes, no personal data.
+ */
+export const activationCodes = pgTable(
+	'activation_codes',
+	{
+		id: id(),
+		tenantId: uuid('tenant_id').notNull(),
+		userId: uuid('user_id').notNull(),
+		purpose: text('purpose').notNull(),
+		/** HMAC of the normalised phone (device) or email (portal). */
+		lookupHash: text('lookup_hash').notNull(),
+		codeHash: text('code_hash').notNull(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		usedAt: timestamp('used_at', { withTimezone: true }),
+		attempts: integer('attempts').notNull().default(0),
+		createdByUserId: uuid('created_by_user_id'),
+		createdAt: createdAt(),
+	},
+	(t) => [index('activation_codes_lookup_idx').on(t.lookupHash, t.purpose)],
+);
 
 /** Scopes each user to their portfolio of groups. */
 export const userGroups = pgTable(
@@ -24,13 +65,23 @@ export const userGroups = pgTable(
 	(t) => [primaryKey({ columns: [t.userId, t.groupId] })],
 );
 
-/** Registered by an admin; requests are signed with the device key; sync from old app versions is refused. */
+/**
+ * A user's registration on one app install (a shared phone has one row per user). The app holds the Ed25519 private
+ * key; the server keeps the public key and trusts tokens only from assertions signed with it. Sync from old app
+ * versions is refused.
+ */
 export const devices = pgTable('devices', {
 	id: id(),
 	tenantId: tenantId(),
 	userId: uuid('user_id').notNull(),
+	/** The app install (one per phone), shared by every user registered on it. */
+	installId: uuid('install_id'),
 	label: text('label'),
+	/** Ed25519 public key, base64url (JWK `x`). */
 	publicKey: text('public_key'),
+	lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+	revokedAt: timestamp('revoked_at', { withTimezone: true }),
+	revokedByUserId: uuid('revoked_by_user_id'),
 	appVersion: text('app_version'),
 	rulesVersion: text('rules_version'),
 	lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),

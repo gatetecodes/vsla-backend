@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, customType, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 /** Every tenant-owned row carries tenant_id; row-level security (migration 0001) filters on it. */
 export const tenantId = () => uuid('tenant_id').notNull();
@@ -11,3 +11,6 @@ export const id = () => uuid('id').primaryKey();
 export const amount = (name: string) => bigint(name, { mode: 'number' });
 
 export const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().default(sql`now()`);
+
+/** Encrypted personal fields (PiiService): iv + tag + ciphertext. */
+export const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });

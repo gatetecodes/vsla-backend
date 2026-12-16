@@ -15,7 +15,14 @@ pnpm start:dev                  # http://localhost:3000/docs
 pnpm worker:dev                 # notifications queue (second terminal)
 ```
 
-Get a development token (only when `ENABLE_DEV_AUTH=true`, refused in production):
+Sign in for real: create a tenant and its first admin, then open the portal's setup page with the printed code (password, then an authenticator app):
+
+```sh
+pnpm tenant:create --code ACME --name "Acme Savings" --admin-name "Jane Admin" --admin-email jane@acme.test
+pnpm admin:code --tenant ACME --email jane@acme.test   # a new setup code (lost password or authenticator)
+```
+
+Or get a development token (only when `ENABLE_DEV_AUTH=true`, refused in production):
 
 ```sh
 curl -s localhost:3000/v1/auth/dev-token -H 'content-type: application/json' \
@@ -33,8 +40,9 @@ curl -s localhost:3000/v1/auth/dev-token -H 'content-type: application/json' \
 | Flags: duplicate meeting, cash difference, over-limit loan, rules mismatch, clock skew | `src/modules/sync` | Done |
 | Member SMS: outbox, templates, `SmsPort` with a dry-run adapter, `sms` flag per tenant and group, BullMQ worker | `src/modules/notifications` | Foundation done; provider adapter when funded |
 | File storage through your `upload-r2-assets` Worker (non-personal files only) | `src/modules/storage` | Done |
-| Hash-chained audit log | `src/modules/audit` | Service done; wire into admin actions |
-| Auth: JWT guard, roles, group scope | `src/common/auth` | Dev tokens only; activation codes, device keys and refresh tokens next |
+| Hash-chained audit log | `src/modules/audit` | Done: sign-ins (and failures), password and TOTP set-up, users created, codes issued, devices activated and revoked |
+| Identity: phone activation with staff codes and an Ed25519 device key; 15-minute app tokens minted only from assertions signed with that key; device revocation effective on the next request; portal sign-in with password and TOTP (RFC 6238); users and devices with per-role management rules; `tenant:create` and `admin:code` commands | `src/modules/identity`, `src/common/auth` | Done, tested (13 e2e) |
+| Auth: JWT guard, roles, group scope | `src/common/auth` | Done |
 | Loans approval, cycles and share-out, corrections (maker-checker), reporting schema, statements (PDF + QR), integrations | — | Next, in the weeks 6–9 build |
 
 ## Tests

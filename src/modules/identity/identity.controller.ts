@@ -5,12 +5,13 @@ import { and, eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import { CurrentPrincipal, Public } from '../../common/auth/decorators.js';
 import type { Principal } from '../../common/auth/principal.js';
-import { ScopeService } from '../../common/auth/scope.service.js';
 import { TokenService } from '../../common/auth/token.service.js';
 import type { Env } from '../../config/env.js';
 import { TenantDb } from '../../database/database.module.js';
 import { tenants, users } from '../../database/schema/index.js';
 import { devTokenRequestSchema, devTokenResponseSchema, directorySchema, meSchema } from './identity.schemas.js';
+import { SessionService } from './session.service.js';
+import { tenantProfile } from './tenant-profile.js';
 
 @ApiTags('identity')
 @Controller('v1')
@@ -18,7 +19,7 @@ export class IdentityController {
 	constructor(
 		private readonly db: TenantDb,
 		private readonly tokens: TokenService,
-		private readonly scope: ScopeService,
+		private readonly sessions: SessionService,
 		private readonly config: ConfigService<Env, true>,
 	) {}
 
@@ -32,7 +33,7 @@ export class IdentityController {
 	async directory(@Param('code') code: string) {
 		const [t] = await this.db.directory.select().from(tenants).where(eq(tenants.code, code.toUpperCase()));
 		if (!t) throw new NotFoundException();
-		return { tenantId: t.id, name: t.name, currency: t.currency, locales: t.locales, country: t.country };
+		return { tenantId: t.id, ...tenantProfile(t) };
 	}
 
 	/** Development only (ENABLE_DEV_AUTH=true): mints a token for a seeded user. Activation codes and device keys replace it. */
@@ -70,7 +71,8 @@ export class IdentityController {
 	async me(@CurrentPrincipal() p: Principal) {
 		return this.db.run(p.tenantId, async (tx) => {
 			const [user] = await tx.select({ id: users.id, name: users.name, role: users.role }).from(users).where(eq(users.id, p.userId));
-			return { user, tenantId: p.tenantId, groupIds: await this.scope.groupIds(tx, p) };
+			const groups = await this.sessions.groupsOf(tx, p);
+			return { user, tenantId: p.tenantId, tenant: await this.sessions.profile(tx, p.tenantId), groups, groupIds: groups.map((g) => g.id) };
 		});
 	}
 }

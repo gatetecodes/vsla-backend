@@ -15,6 +15,27 @@
       "when": 1797069589369,
       "tag": "0001_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797427108715,
+      "tag": "0002_drop_user_phone",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797427112139,
+      "tag": "0003_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797427123428,
+      "tag": "0004_identity_grants",
+      "breakpoints": true
     }
   ]
 }

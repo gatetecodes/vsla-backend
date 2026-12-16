@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpException, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpCode, HttpException, Post, Query } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentPrincipal } from '../../common/auth/decorators.js';
@@ -25,6 +25,8 @@ export class SyncController {
 		if (versionBelow(body.appVersion, minimum)) {
 			throw new HttpException({ code: 'upgrade_required', minimum, message: `Update the app to ${minimum} or later to sync.` }, 426);
 		}
+		// A registered device pushes as itself only: the token names the device its key signed for.
+		if (p.deviceId && body.deviceId !== p.deviceId) throw new ForbiddenException({ code: 'device_mismatch' });
 		return this.sync.push(p, body);
 	}
 

@@ -17,6 +17,8 @@
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "tsx --env-file-if-exists=.env src/database/migrate.ts",
 		"db:seed": "tsx --env-file-if-exists=.env src/database/seed.ts",
+		"tenant:create": "tsx --env-file-if-exists=.env src/database/admin-cli.ts tenant:create",
+		"admin:code": "tsx --env-file-if-exists=.env src/database/admin-cli.ts admin:code",
 		"openapi": "nest build && node dist/export-openapi.js openapi.json",
 		"lint": "biome check .",
 		"format": "biome check --write .",

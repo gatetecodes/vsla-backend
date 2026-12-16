@@ -1,0 +1,34 @@
+import { z } from 'zod';
+import type { tenants } from '../../database/schema/index.js';
+import type { TenantProfile } from './identity.schemas.js';
+
+/** The parts of `tenants.settings` identity reads, with the defaults that apply until a tenant sets them. */
+const settingsSchema = z.object({
+	branding: z
+		.object({ displayName: z.string().optional(), logoOnDarkUrl: z.url().optional(), logoOnLightUrl: z.url().optional() })
+		.catch({}),
+	security: z
+		.object({
+			offlineGraceDays: z.number().int().min(1).max(90).catch(30),
+			autoLockMinutes: z.number().int().min(1).max(60).catch(5),
+		})
+		.catch({ offlineGraceDays: 30, autoLockMinutes: 5 }),
+});
+
+export function tenantProfile(t: typeof tenants.$inferSelect): TenantProfile {
+	const s = settingsSchema.parse({ branding: {}, security: {}, ...(t.settings as object) });
+	return {
+		id: t.id,
+		code: t.code,
+		name: t.name,
+		country: t.country,
+		currency: t.currency,
+		locales: t.locales,
+		branding: {
+			displayName: s.branding.displayName ?? t.name,
+			...(s.branding.logoOnDarkUrl ? { logoOnDarkUrl: s.branding.logoOnDarkUrl } : {}),
+			...(s.branding.logoOnLightUrl ? { logoOnLightUrl: s.branding.logoOnLightUrl } : {}),
+		},
+		security: { offlineGraceDays: s.security.offlineGraceDays, autoLockMinutes: s.security.autoLockMinutes },
+	};
+}
