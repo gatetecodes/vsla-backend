@@ -78,11 +78,9 @@ export class GroupsService {
 		return this.db.run(p.tenantId, async (tx) => {
 			// A field officer's new group is theirs: they cannot hand it to someone else.
 			const fieldOfficerUserId = p.role === 'field_officer' ? p.userId : (req.fieldOfficerUserId ?? null);
-			const championUserIds = [...new Set(req.championUserIds ?? [])];
 			await this.checkArea(tx, req.adminAreaId);
 			await this.checkProgramme(tx, req.programmeId ?? null);
 			await this.checkFieldOfficer(tx, fieldOfficerUserId);
-			await this.checkChampions(tx, p, championUserIds);
 			const code = req.code ?? (await this.nextCode(tx, req.name));
 			await this.assertCodeFree(tx, code);
 
@@ -100,15 +98,13 @@ export class GroupsService {
 				fieldOfficerUserId,
 				status: 'setup',
 			});
-			const assigned = [...(fieldOfficerUserId ? [fieldOfficerUserId] : []), ...championUserIds];
-			if (assigned.length) await tx.insert(userGroups).values(assigned.map((userId) => ({ tenantId: p.tenantId, userId, groupId: id })));
 			await this.audit.record(tx, {
 				tenantId: p.tenantId,
 				actorUserId: p.userId,
 				action: 'group.create',
 				entity: 'group',
 				entityId: id,
-				after: { code, name: req.name, adminAreaId: req.adminAreaId, fieldOfficerUserId, championUserIds },
+				after: { code, name: req.name, adminAreaId: req.adminAreaId, fieldOfficerUserId },
 			});
 			return { id, code };
 		});
@@ -123,28 +119,9 @@ export class GroupsService {
 			if (req.adminAreaId) await this.checkArea(tx, req.adminAreaId);
 			if (req.programmeId !== undefined) await this.checkProgramme(tx, req.programmeId);
 			if (req.fieldOfficerUserId !== undefined) await this.checkFieldOfficer(tx, req.fieldOfficerUserId);
-			if (req.championUserIds) await this.checkChampions(tx, p, req.championUserIds);
 			if (req.code && req.code !== before.code) await this.assertCodeFree(tx, req.code);
 
-			const { championUserIds, ...fields } = req;
-			if (Object.keys(fields).length) await tx.update(groups).set(fields).where(eq(groups.id, id));
-
-			if (req.fieldOfficerUserId !== undefined && req.fieldOfficerUserId !== before.fieldOfficerUserId) {
-				if (before.fieldOfficerUserId) {
-					await tx.delete(userGroups).where(and(eq(userGroups.groupId, id), eq(userGroups.userId, before.fieldOfficerUserId)));
-				}
-				if (req.fieldOfficerUserId) {
-					await tx.insert(userGroups).values({ tenantId: p.tenantId, userId: req.fieldOfficerUserId, groupId: id }).onConflictDoNothing();
-				}
-			}
-			if (championUserIds) {
-				const current = await this.championIds(tx, id);
-				const wanted = new Set(championUserIds);
-				const gone = current.filter((c) => !wanted.has(c));
-				if (gone.length) await tx.delete(userGroups).where(and(eq(userGroups.groupId, id), inArray(userGroups.userId, gone)));
-				const added = [...wanted].filter((c) => !current.includes(c));
-				if (added.length) await tx.insert(userGroups).values(added.map((userId) => ({ tenantId: p.tenantId, userId, groupId: id })));
-			}
+			if (Object.keys(req).length) await tx.update(groups).set(req).where(eq(groups.id, id));
 			await this.audit.record(tx, {
 				tenantId: p.tenantId,
 				actorUserId: p.userId,
@@ -156,6 +133,45 @@ export class GroupsService {
 			});
 			const [row] = await tx.select().from(groups).where(eq(groups.id, id));
 			return (await this.describe(tx, [row as Row]))[0] as Group;
+		});
+	}
+
+	/**
+	 * Hands groups to one field officer, or to none. Admins and programme staff only (the controller's roles). The old
+	 * officer loses access with the column: there is no other link to undo. Groups already with that officer are left out.
+	 */
+	async assignFieldOfficer(p: Principal, groupIds: string[], fieldOfficerUserId: string | null): Promise<{ changed: number }> {
+		return this.db.run(p.tenantId, async (tx) => {
+			await this.checkFieldOfficer(tx, fieldOfficerUserId);
+			const ids = [...new Set(groupIds)];
+			const rows = await tx
+				.select({ id: groups.id, fieldOfficerUserId: groups.fieldOfficerUserId })
+				.from(groups)
+				.where(inArray(groups.id, ids));
+			if (rows.length !== ids.length) throw new BadRequestException({ code: 'unknown_group' });
+			const moving = rows.filter((r) => r.fieldOfficerUserId !== fieldOfficerUserId);
+			if (!moving.length) return { changed: 0 };
+			await tx
+				.update(groups)
+				.set({ fieldOfficerUserId })
+				.where(
+					inArray(
+						groups.id,
+						moving.map((r) => r.id),
+					),
+				);
+			for (const r of moving) {
+				await this.audit.record(tx, {
+					tenantId: p.tenantId,
+					actorUserId: p.userId,
+					action: 'group.update',
+					entity: 'group',
+					entityId: r.id,
+					before: { fieldOfficerUserId: r.fieldOfficerUserId },
+					after: { fieldOfficerUserId },
+				});
+			}
+			return { changed: moving.length };
 		});
 	}
 
@@ -258,35 +274,6 @@ export class GroupsService {
 			.from(users)
 			.where(and(eq(users.id, userId), eq(users.role, 'field_officer'), eq(users.status, 'active')));
 		if (!u) throw new BadRequestException({ code: 'invalid_field_officer' });
-	}
-
-	/** Champions must exist; a field officer can only name champions already in their own groups. */
-	private async checkChampions(tx: Tx, p: Principal, ids: string[]) {
-		if (!ids.length) return;
-		const found = await tx
-			.select({ id: users.id })
-			.from(users)
-			.where(and(inArray(users.id, ids), eq(users.role, 'champion'), eq(users.status, 'active')));
-		if (found.length !== new Set(ids).size) throw new BadRequestException({ code: 'invalid_champion' });
-		if (p.role === 'field_officer') {
-			const mine = await this.scope.groupIds(tx, p);
-			const theirs = mine.length
-				? await tx
-						.selectDistinct({ userId: userGroups.userId })
-						.from(userGroups)
-						.where(and(inArray(userGroups.userId, ids), inArray(userGroups.groupId, mine)))
-				: [];
-			if (theirs.length !== new Set(ids).size) throw new ForbiddenException({ code: 'outside_portfolio' });
-		}
-	}
-
-	private async championIds(tx: Tx, groupId: string): Promise<string[]> {
-		const rows = await tx
-			.select({ id: users.id })
-			.from(userGroups)
-			.innerJoin(users, eq(users.id, userGroups.userId))
-			.where(and(eq(userGroups.groupId, groupId), eq(users.role, 'champion')));
-		return rows.map((r) => r.id);
 	}
 
 	private async assertCodeFree(tx: Tx, code: string) {

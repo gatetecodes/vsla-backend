@@ -125,12 +125,10 @@ export async function seed(ownerUrl: string, opts: { tenantId?: string; tenantCo
 					{ id: id(DEMO.programmeStaff), tenantId, name: 'Programme officer', role: 'programme_staff' },
 				])
 				.onConflictDoNothing();
+			// The field officer is on the group itself (fieldOfficerUserId above); user_groups is the champion's group.
 			await tx
 				.insert(userGroups)
-				.values([
-					{ tenantId, userId: id(DEMO.champion), groupId },
-					{ tenantId, userId: id(DEMO.fieldOfficer), groupId },
-				])
+				.values({ tenantId, userId: id(DEMO.champion), groupId })
 				.onConflictDoNothing();
 			await tx
 				.insert(members)

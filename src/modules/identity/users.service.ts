@@ -59,12 +59,17 @@ export class UsersService {
 			const visible = await this.visibleUserIds(tx, p);
 			if (!visible.length) return [];
 			const rows = await tx.select().from(users).where(inArray(users.id, visible)).orderBy(users.name);
-			const memberships = await tx
+			// Champions' groups from user_groups, field officers' from the groups naming them: each link has one home.
+			const championOf = await tx
 				.select({ userId: userGroups.userId, groupId: userGroups.groupId, name: groups.name })
 				.from(userGroups)
 				.innerJoin(groups, eq(groups.id, userGroups.groupId))
-				.where(inArray(userGroups.userId, visible))
-				.orderBy(groups.name);
+				.where(inArray(userGroups.userId, visible));
+			const officerOf = await tx
+				.select({ userId: sql<string>`${groups.fieldOfficerUserId}`, groupId: groups.id, name: groups.name })
+				.from(groups)
+				.where(inArray(groups.fieldOfficerUserId, visible));
+			const memberships = [...championOf, ...officerOf].sort((a, b) => a.name.localeCompare(b.name));
 			const active = await tx
 				.select({ userId: devices.userId, n: sql<number>`count(*)::int` })
 				.from(devices)
@@ -89,10 +94,11 @@ export class UsersService {
 
 	async create(p: Principal, req: z.infer<typeof createUserRequestSchema>): Promise<{ id: string }> {
 		return this.db.run(p.tenantId, async (tx) => {
-			await this.assertCanManage(tx, p, req.role, req.groupIds);
-			if (req.groupIds.length) {
-				const found = await tx.select({ id: groups.id }).from(groups).where(inArray(groups.id, req.groupIds));
-				if (found.length !== new Set(req.groupIds).size) throw new BadRequestException({ code: 'unknown_group' });
+			const groupIds = req.groupId ? [req.groupId] : [];
+			await this.assertCanManage(tx, p, req.role, groupIds);
+			if (req.groupId) {
+				const [found] = await tx.select({ id: groups.id }).from(groups).where(eq(groups.id, req.groupId));
+				if (!found) throw new BadRequestException({ code: 'unknown_group' });
 			}
 			const phone = req.phone ? normalisePhone(req.phone, await tenantCountry(tx, p.tenantId)) : null;
 			if (req.phone && !phone) throw new BadRequestException({ code: 'invalid_phone' });
@@ -110,16 +116,14 @@ export class UsersService {
 				email,
 				phone: phone ? this.pii.encrypt(phone) : null,
 			});
-			if (req.groupIds.length) {
-				await tx.insert(userGroups).values([...new Set(req.groupIds)].map((groupId) => ({ tenantId: p.tenantId, userId: id, groupId })));
-			}
+			if (req.groupId) await tx.insert(userGroups).values({ tenantId: p.tenantId, userId: id, groupId: req.groupId });
 			await this.audit.record(tx, {
 				tenantId: p.tenantId,
 				actorUserId: p.userId,
 				action: 'user.create',
 				entity: 'user',
 				entityId: id,
-				after: { role: req.role, groupIds: req.groupIds },
+				after: { role: req.role, groupId: req.groupId ?? null },
 			});
 			return { id };
 		});

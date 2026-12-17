@@ -19,7 +19,7 @@ import { codeKeys, issueCode } from '../modules/identity/codes.js';
 import { brandingFile } from './branding.js';
 import { runMigrations } from './migrate.js';
 import { ensureAppRole } from './roles.js';
-import { adminAreas, groups, tenants, userGroups, users } from './schema/index.js';
+import { adminAreas, groups, tenants, users } from './schema/index.js';
 import { DEMO, seed } from './seed.js';
 
 /** Every demo staff member's password. */
@@ -195,7 +195,6 @@ async function demoGroups(url: string) {
 					status: g.status,
 					fieldOfficerUserId: g.officer ? DEMO.fieldOfficer : null,
 				});
-				if (g.officer) await tx.insert(userGroups).values({ tenantId: DEMO.tenantId, userId: DEMO.fieldOfficer, groupId: id });
 			}
 		});
 	} finally {

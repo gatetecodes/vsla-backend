@@ -16,10 +16,15 @@ export const groups = pgTable(
 		meetingDay: integer('meeting_day'),
 		meetingTime: time('meeting_time'),
 		status: text('status').notNull().default('setup'),
+		/** The only record of who supports the group: their portfolio and access come from here. */
 		fieldOfficerUserId: uuid('field_officer_user_id'),
 		createdAt: createdAt(),
 	},
-	(t) => [uniqueIndex('groups_code_uq').on(t.tenantId, t.code), index('groups_area_idx').on(t.adminAreaId)],
+	(t) => [
+		uniqueIndex('groups_code_uq').on(t.tenantId, t.code),
+		index('groups_area_idx').on(t.adminAreaId),
+		index('groups_field_officer_idx').on(t.fieldOfficerUserId),
+	],
 );
 
 export const cycles = pgTable(

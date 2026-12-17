@@ -54,7 +54,10 @@ export const activationCodes = pgTable(
 	(t) => [index('activation_codes_lookup_idx').on(t.lookupHash, t.purpose)],
 );
 
-/** Scopes each user to their portfolio of groups. */
+/**
+ * The group a champion runs: one each. A field officer's groups are `groups.field_officer_user_id`, never rows here, so
+ * each link has one home (decisions, 17 Dec 2026).
+ */
 export const userGroups = pgTable(
 	'user_groups',
 	{
@@ -62,7 +65,7 @@ export const userGroups = pgTable(
 		userId: uuid('user_id').notNull(),
 		groupId: uuid('group_id').notNull(),
 	},
-	(t) => [primaryKey({ columns: [t.userId, t.groupId] })],
+	(t) => [primaryKey({ columns: [t.userId, t.groupId] }), uniqueIndex('user_groups_one_group_uq').on(t.userId)],
 );
 
 /**

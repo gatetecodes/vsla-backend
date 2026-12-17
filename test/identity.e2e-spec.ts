@@ -43,8 +43,8 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 			.sign(k.privateKey);
 	};
 
-	const createChampion = async (by: string, phone: string, groupIds = [DEMO.groupId]) => {
-		const res = await http().post('/v1/users').set(as(by)).send({ name: 'Uwase Diane', role: 'champion', phone, groupIds }).expect(201);
+	const createChampion = async (by: string, phone: string, groupId = DEMO.groupId) => {
+		const res = await http().post('/v1/users').set(as(by)).send({ name: 'Uwase Diane', role: 'champion', phone, groupId }).expect(201);
 		return res.body.id as string;
 	};
 	const deviceCode = async (by: string, userId: string) =>
@@ -155,20 +155,25 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 			const elsewhere = await http()
 				.post('/v1/users')
 				.set(as(officer))
-				.send({ name: 'Elsewhere', role: 'champion', phone: '0733 999 000', groupIds: [OTHER.groupId] })
+				.send({ name: 'Elsewhere', role: 'champion', phone: '0733 999 000', groupId: OTHER.groupId })
 				.expect(403);
 			expect(elsewhere.body.code).toBe('outside_portfolio');
 		});
 
 		it('validates the user and keeps personal data out of the list', async () => {
+			await http().post('/v1/users').set(as(staff)).send({ name: 'No phone', role: 'champion', groupId: DEMO.groupId }).expect(400);
+			// A field officer's groups are set on each group, never from the user form.
 			await http()
 				.post('/v1/users')
 				.set(as(staff))
-				.send({ name: 'No phone', role: 'champion', groupIds: [DEMO.groupId] })
+				.send({ name: 'Officer with groups', role: 'field_officer', phone: '0733 222 333', groupId: DEMO.groupId })
 				.expect(400);
 			const list = await http().get('/v1/users').set(as(staff)).expect(200);
 			const diane = list.body.users.find((u: { name: string }) => u.name === 'Uwase Diane');
 			expect(diane).toMatchObject({ hasPhone: true, role: 'champion', groupIds: [DEMO.groupId] });
+			// The field officer's portfolio is read from the groups that name them.
+			const patrick = list.body.users.find((u: { id: string }) => u.id === DEMO.fieldOfficer);
+			expect(patrick.groups).toEqual([{ id: DEMO.groupId, name: 'Twisungane' }]);
 			expect(JSON.stringify(list.body)).not.toContain('788123456');
 			const champion = await t.tokens.sign({ userId: DEMO.champion, tenantId: DEMO.tenantId, role: 'champion' });
 			await http().get('/v1/users').set(as(champion)).expect(403);

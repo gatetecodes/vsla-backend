@@ -63,9 +63,8 @@ const groupFields = {
 	meetingFrequency: z.enum(MEETING_FREQUENCIES),
 	meetingDay: z.number().int().min(1).max(7),
 	meetingTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM'),
-	/** A field officer creating a group is its field officer. */
+	/** The group's only link to a field officer. A field officer creating a group is its field officer. */
 	fieldOfficerUserId: uuid.nullable(),
-	championUserIds: z.array(uuid).max(5),
 };
 
 export const createGroupSchema = z.object({
@@ -73,10 +72,16 @@ export const createGroupSchema = z.object({
 	code: groupFields.code.optional(),
 	programmeId: groupFields.programmeId.optional(),
 	fieldOfficerUserId: groupFields.fieldOfficerUserId.optional(),
-	championUserIds: groupFields.championUserIds.optional(),
 });
 export const updateGroupSchema = z.object(groupFields).partial();
 export const groupCreatedSchema = z.object({ id: uuid, code: z.string() });
+
+/** Hands several groups to one field officer (or to none), e.g. when an officer leaves. */
+export const assignFieldOfficerSchema = z.object({
+	groupIds: z.array(uuid).min(1).max(500),
+	fieldOfficerUserId: uuid.nullable(),
+});
+export const assignFieldOfficerResultSchema = z.object({ changed: z.number().int() });
 
 export const groupSummarySchema = z.object({
 	cashInBox: z.number().int(),

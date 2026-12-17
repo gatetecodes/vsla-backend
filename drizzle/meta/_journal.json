@@ -43,6 +43,13 @@
       "when": 1797519144514,
       "tag": "0005_area_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797527818180,
+      "tag": "0006_one_home_for_group_links",
+      "breakpoints": true
     }
   ]
 }

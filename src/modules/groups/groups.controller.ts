@@ -12,6 +12,8 @@ import { LedgerService } from '../ledger/ledger.service.js';
 import {
 	areasQuerySchema,
 	areasSchema,
+	assignFieldOfficerResultSchema,
+	assignFieldOfficerSchema,
 	createGroupSchema,
 	groupCreatedSchema,
 	groupListQuerySchema,
@@ -47,6 +49,17 @@ export class GroupsController {
 	@ApiOkResponse({ standardSchema: groupCreatedSchema })
 	create(@CurrentPrincipal() p: Principal, @Body({ schema: createGroupSchema }) body: z.infer<typeof createGroupSchema>) {
 		return this.groups.create(p, body);
+	}
+
+	/** Hands several groups to one field officer, or to none; the previous officer loses access to them at once. */
+	@Post('field-officer')
+	@Roles('admin', 'programme_staff')
+	@ApiOkResponse({ standardSchema: assignFieldOfficerResultSchema })
+	assignFieldOfficer(
+		@CurrentPrincipal() p: Principal,
+		@Body({ schema: assignFieldOfficerSchema }) body: z.infer<typeof assignFieldOfficerSchema>,
+	) {
+		return this.groups.assignFieldOfficer(p, body.groupIds, body.fieldOfficerUserId);
 	}
 
 	@Get(':id')

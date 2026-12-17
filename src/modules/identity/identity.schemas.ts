@@ -117,6 +117,7 @@ export const userSchema = z.object({
 	email: z.string().nullable(),
 	hasPhone: z.boolean(),
 	status: z.string(),
+	/** A champion's one group; a field officer's portfolio (the groups naming them); empty for everyone else. */
 	groupIds: z.array(uuid),
 	groups: z.array(groupBrief),
 	portal: z.object({ passwordSet: z.boolean(), totpEnabled: z.boolean() }),
@@ -132,11 +133,16 @@ export const createUserRequestSchema = z
 		role: z.enum(STAFF_ROLES),
 		phone: z.string().min(6).max(20).optional(),
 		email: z.email().max(200).optional(),
-		groupIds: z.array(uuid).max(200).default([]),
+		/** The group a champion runs. Other roles have none here: a field officer is named on each group instead. */
+		groupId: uuid.optional(),
 	})
-	.refine((u) => u.role !== 'champion' || (u.phone && u.groupIds.length > 0), {
-		message: 'a champion needs a phone and at least one group',
+	.refine((u) => u.role !== 'champion' || (u.phone && u.groupId), {
+		message: 'a champion needs a phone and their group',
 		path: ['phone'],
+	})
+	.refine((u) => u.role === 'champion' || !u.groupId, {
+		message: 'only a champion is given a group here; name a field officer on the group',
+		path: ['groupId'],
 	})
 	.refine((u) => !['admin', 'programme_staff'].includes(u.role) || u.email, { message: 'portal staff need an email', path: ['email'] })
 	.refine((u) => u.role !== 'field_officer' || u.phone || u.email, {

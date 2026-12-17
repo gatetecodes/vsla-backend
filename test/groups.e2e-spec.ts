@@ -167,20 +167,15 @@ describe.skipIf(!OWNER)('groups (e2e)', () => {
 	});
 
 	describe('changing', () => {
-		it('renames a group and replaces its champions', async () => {
+		it('renames a group and keeps its people', async () => {
 			const tw = (await http().get(`/v1/groups/${DEMO.groupId}`).set(as(staff)).expect(200)).body;
-			const none = await http()
-				.patch(`/v1/groups/${DEMO.groupId}`)
-				.set(as(staff))
-				.send({ name: 'Twisungane B', championUserIds: [] })
-				.expect(200);
-			expect(none.body).toMatchObject({ name: 'Twisungane B', champions: [], fieldOfficer: { id: DEMO.fieldOfficer } });
-			const back = await http()
-				.patch(`/v1/groups/${DEMO.groupId}`)
-				.set(as(staff))
-				.send({ name: tw.name, championUserIds: [DEMO.champion] })
-				.expect(200);
-			expect(back.body.champions).toEqual([{ id: DEMO.champion, name: expect.any(String) }]);
+			const renamed = await http().patch(`/v1/groups/${DEMO.groupId}`).set(as(staff)).send({ name: 'Twisungane B' }).expect(200);
+			expect(renamed.body).toMatchObject({
+				name: 'Twisungane B',
+				champions: [{ id: DEMO.champion }],
+				fieldOfficer: { id: DEMO.fieldOfficer },
+			});
+			await http().patch(`/v1/groups/${DEMO.groupId}`).set(as(staff)).send({ name: tw.name }).expect(200);
 		});
 
 		it('moves a group to another field officer, and the old one loses it', async () => {
@@ -198,6 +193,51 @@ describe.skipIf(!OWNER)('groups (e2e)', () => {
 			await http().get(`/v1/groups/${created.body.id}`).set(as(officer)).expect(200);
 			await http().patch(`/v1/groups/${created.body.id}`).set(as(staff)).send({ fieldOfficerUserId: null }).expect(200);
 			await http().get(`/v1/groups/${created.body.id}`).set(as(officer)).expect(403);
+		});
+	});
+
+	describe('handing groups to a field officer', () => {
+		it('moves several groups at once; the old officer loses them and the new one gains them', async () => {
+			const { village: v } = await village('Gisagara', 'Musha');
+			const ids: string[] = [];
+			for (const name of ['Dukorere Hamwe', 'Dufatanye']) {
+				ids.push(
+					(
+						await http()
+							.post('/v1/groups')
+							.set(as(staff))
+							.send(group({ name, adminAreaId: v.id }))
+							.expect(201)
+					).body.id,
+				);
+			}
+			const to = (fieldOfficerUserId: string | null) =>
+				http().post('/v1/groups/field-officer').set(as(staff)).send({ groupIds: ids, fieldOfficerUserId });
+
+			expect((await to(DEMO.fieldOfficer).expect(201)).body).toEqual({ changed: 2 });
+			for (const id of ids) await http().get(`/v1/groups/${id}`).set(as(officer)).expect(200);
+			const mine = await http().get('/v1/groups').query({ fieldOfficerId: DEMO.fieldOfficer }).set(as(staff)).expect(200);
+			expect(mine.body.items.map((g: { name: string }) => g.name)).toEqual(expect.arrayContaining(['Dukorere Hamwe', 'Dufatanye']));
+			// Already theirs: nothing to change.
+			expect((await to(DEMO.fieldOfficer).expect(201)).body).toEqual({ changed: 0 });
+
+			expect((await to(null).expect(201)).body).toEqual({ changed: 2 });
+			for (const id of ids) await http().get(`/v1/groups/${id}`).set(as(officer)).expect(403);
+		});
+
+		it('is for admins and programme staff, and only to an active field officer', async () => {
+			const body = { groupIds: [DEMO.groupId], fieldOfficerUserId: DEMO.fieldOfficer };
+			await http().post('/v1/groups/field-officer').set(as(officer)).send(body).expect(403);
+			const wrong = await http()
+				.post('/v1/groups/field-officer')
+				.set(as(staff))
+				.send({ ...body, fieldOfficerUserId: DEMO.champion });
+			expect([wrong.status, wrong.body.code]).toEqual([400, 'invalid_field_officer']);
+			const unknown = await http()
+				.post('/v1/groups/field-officer')
+				.set(as(staff))
+				.send({ ...body, groupIds: [OTHER.groupId] });
+			expect([unknown.status, unknown.body.code]).toEqual([400, 'unknown_group']);
 		});
 	});
 
