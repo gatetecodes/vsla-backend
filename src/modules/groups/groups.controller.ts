@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { ACCOUNTS, booksDifference } from '@vsla/rules';
 import { and, count, eq, max } from 'drizzle-orm';
 import type { z } from 'zod';
-import { CurrentPrincipal, Roles } from '../../common/auth/decorators.js';
+import { CurrentPrincipal } from '../../common/auth/decorators.js';
 import type { Principal } from '../../common/auth/principal.js';
 import { ScopeService } from '../../common/auth/scope.service.js';
 import { TenantDb } from '../../database/database.module.js';
@@ -42,7 +42,6 @@ export class GroupsController {
 
 	/** Hands several groups to one field officer, or to none; the previous officer loses access to them at once. */
 	@Post('field-officer')
-	@Roles('admin')
 	@ApiOkResponse({ standardSchema: assignFieldOfficerResultSchema })
 	assignFieldOfficer(
 		@CurrentPrincipal() p: Principal,

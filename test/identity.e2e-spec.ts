@@ -150,9 +150,10 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 	describe('who manages whom', () => {
 		it('leaves accounts and codes to administrators (FG §3)', async () => {
 			const champion = { name: 'Not allowed', role: 'champion', phone: '0733 111 222', groupId: DEMO.groupId };
+			// Until the administrator grants it in Who does what (permissions e2e).
 			for (const by of [staff, officer]) {
 				const res = await http().post('/v1/users').set(as(by)).send(champion).expect(403);
-				expect(res.body.code).toBe('role_not_allowed');
+				expect(res.body.code).toBe('not_permitted');
 				await http().post(`/v1/users/${DEMO.champion}/codes`).set(as(by)).send({ purpose: 'device' }).expect(403);
 			}
 			await http().post('/v1/users').set(as(admin)).send(champion).expect(201);
@@ -166,7 +167,8 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 				.set(as(admin))
 				.send({ name: 'Officer with groups', role: 'field_officer', phone: '0733 222 333', groupId: DEMO.groupId })
 				.expect(400);
-			const list = await http().get('/v1/users').set(as(staff)).expect(200);
+			await http().get('/v1/users').set(as(staff)).expect(403);
+			const list = await http().get('/v1/users').set(as(admin)).expect(200);
 			const diane = list.body.users.find((u: { name: string }) => u.name === 'Uwase Diane');
 			expect(diane).toMatchObject({ hasPhone: true, role: 'champion', groupIds: [DEMO.groupId] });
 			// The field officer's portfolio is read from the groups that name them.

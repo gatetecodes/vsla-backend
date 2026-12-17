@@ -375,6 +375,19 @@
                     },
                     "platform": {
                       "type": "boolean"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "users.view",
+                          "users.add",
+                          "codes.issue",
+                          "devices.revoke",
+                          "groups.assign_officer"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -382,7 +395,8 @@
                     "tenant",
                     "groups",
                     "groupIds",
-                    "platform"
+                    "platform",
+                    "permissions"
                   ],
                   "additionalProperties": false
                 }
@@ -2891,6 +2905,250 @@
         ]
       }
     },
+    "/v1/permissions": {
+      "get": {
+        "operationId": "PermissionsController_view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "programme_staff",
+                          "field_officer"
+                        ]
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "users.view",
+                              "users.add",
+                              "codes.issue",
+                              "devices.revoke",
+                              "groups.assign_officer"
+                            ]
+                          },
+                          "eligible": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "guide": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "limit": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "granted": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "eligible",
+                          "guide",
+                          "limit",
+                          "granted"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "roles",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "permissions"
+        ]
+      },
+      "put": {
+        "operationId": "PermissionsController_set",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "grants": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "programme_staff",
+                          "field_officer"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "grants"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "programme_staff",
+                          "field_officer"
+                        ]
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "users.view",
+                              "users.add",
+                              "codes.issue",
+                              "devices.revoke",
+                              "groups.assign_officer"
+                            ]
+                          },
+                          "eligible": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "guide": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "limit": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "granted": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "eligible",
+                          "guide",
+                          "limit",
+                          "granted"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "roles",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "permissions"
+        ]
+      }
+    },
     "/v1/platform/tenants": {
       "get": {
         "operationId": "PlatformController_tenants",
@@ -3284,6 +3542,268 @@
                     "branding",
                     "security",
                     "adminLevels"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/permissions": {
+      "get": {
+        "operationId": "PlatformController_permissions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "programme_staff",
+                          "field_officer"
+                        ]
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "users.view",
+                              "users.add",
+                              "codes.issue",
+                              "devices.revoke",
+                              "groups.assign_officer"
+                            ]
+                          },
+                          "eligible": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "guide": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "limit": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "granted": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "eligible",
+                          "guide",
+                          "limit",
+                          "granted"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "roles",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      },
+      "put": {
+        "operationId": "PlatformController_setLimits",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "limits": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "programme_staff",
+                          "field_officer"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "limits"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "programme_staff",
+                          "field_officer"
+                        ]
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "users.view",
+                              "users.add",
+                              "codes.issue",
+                              "devices.revoke",
+                              "groups.assign_officer"
+                            ]
+                          },
+                          "eligible": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "guide": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "limit": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          },
+                          "granted": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "programme_staff",
+                                "field_officer"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "eligible",
+                          "guide",
+                          "limit",
+                          "granted"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "roles",
+                    "permissions"
                   ],
                   "additionalProperties": false
                 }

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { asc, count, eq, ne } from 'drizzle-orm';
 import type { z } from 'zod';
+import type { PartialRoleMap } from '../../common/auth/permissions.js';
 import type { Principal } from '../../common/auth/principal.js';
 import { TokenService } from '../../common/auth/token.service.js';
 import { newId } from '../../common/ids.js';
@@ -10,6 +11,7 @@ import { TenantDb } from '../../database/database.module.js';
 import { groups, tenants, users } from '../../database/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
 import { tenantProfile } from '../identity/tenant-profile.js';
+import { PermissionsService } from '../permissions/permissions.service.js';
 import type { createTenantSchema, updateTenantSchema } from './platform.schemas.js';
 
 /** How long an operator stays inside a tenant before opening it again. */
@@ -25,6 +27,7 @@ export class PlatformService {
 		private readonly db: TenantDb,
 		private readonly tokens: TokenService,
 		private readonly audit: AuditService,
+		private readonly permissions: PermissionsService,
 	) {}
 
 	async tenants(p: Principal) {
@@ -117,6 +120,20 @@ export class PlatformService {
 			}),
 		);
 		return tenantProfile(row as typeof tenants.$inferSelect);
+	}
+
+	/** What the tenant may grant, and what it has granted. */
+	async permissionsOf(p: Principal, id: string) {
+		const home = await this.platformTenant(p);
+		const t = await this.tenant(id, home.id);
+		return this.db.run(t.id, (tx) => this.permissions.view(tx, t.id));
+	}
+
+	/** Platform limits: which roles the tenant may grant each permission to, inside the catalogue. */
+	async setLimits(p: Principal, id: string, limits: PartialRoleMap) {
+		const home = await this.platformTenant(p);
+		const t = await this.tenant(id, home.id);
+		return this.db.run(t.id, (tx) => this.permissions.setLimits(tx, p.userId, t.id, limits));
 	}
 
 	/** A token to work inside the tenant as its administrator, marked as platform; the operator stays signed in here too. */

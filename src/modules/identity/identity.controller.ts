@@ -9,6 +9,7 @@ import { TokenService } from '../../common/auth/token.service.js';
 import type { Env } from '../../config/env.js';
 import { TenantDb } from '../../database/database.module.js';
 import { tenants, users } from '../../database/schema/index.js';
+import { PermissionsService } from '../permissions/permissions.service.js';
 import { devTokenRequestSchema, devTokenResponseSchema, directorySchema, meSchema } from './identity.schemas.js';
 import { SessionService } from './session.service.js';
 import { tenantProfile } from './tenant-profile.js';
@@ -21,6 +22,7 @@ export class IdentityController {
 		private readonly tokens: TokenService,
 		private readonly sessions: SessionService,
 		private readonly config: ConfigService<Env, true>,
+		private readonly permissions: PermissionsService,
 	) {}
 
 	/**
@@ -74,9 +76,10 @@ export class IdentityController {
 				const [own] = await tx.select({ id: users.id, name: users.name, role: users.role }).from(users).where(eq(users.id, p.userId));
 				const groups = await this.sessions.groupsOf(tx, p);
 				const tenant = await this.sessions.profile(tx, p.tenantId);
-				return { own, groups, tenant };
+				const permissions = await this.permissions.mine(tx, p);
+				return { own, groups, tenant, permissions };
 			})
-			.then(async ({ own, groups, tenant }) => {
+			.then(async ({ own, groups, tenant, permissions }) => {
 				// An operator who opened this tenant is not one of its users: their name comes from the platform tenant.
 				const user =
 					own ??
@@ -86,7 +89,15 @@ export class IdentityController {
 								return op ? { ...op, role: p.role } : undefined;
 							})
 						: undefined);
-				return { user, tenantId: p.tenantId, tenant, groups, groupIds: groups.map((g) => g.id), platform: !!p.platformTenantId };
+				return {
+					user,
+					tenantId: p.tenantId,
+					tenant,
+					groups,
+					groupIds: groups.map((g) => g.id),
+					platform: !!p.platformTenantId,
+					permissions,
+				};
 			});
 	}
 }

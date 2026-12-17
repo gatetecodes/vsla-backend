@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PERMISSIONS } from '../../common/auth/permissions.js';
 
 const uuid = z.uuid();
 const sixDigits = z.string().regex(/^\d{6}$/);
@@ -108,6 +109,8 @@ export const meSchema = z.object({
 	groupIds: z.array(uuid),
 	/** A platform operator has opened this tenant: `user` is the operator, acting as its administrator. */
 	platform: z.boolean(),
+	/** What this person may do beyond their role's fixed rights: every permission for administrators, the tenant's grants otherwise. */
+	permissions: z.array(z.enum(PERMISSIONS)),
 });
 
 // --- Users and devices (portal) ---

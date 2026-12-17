@@ -63,6 +63,8 @@ curl -s localhost:3000/v1/auth/dev-token -H 'content-type: application/json' \
 | Identity: phone activation with staff codes and an Ed25519 device key; 15-minute app tokens minted only from assertions signed with that key; device revocation effective on the next request; portal sign-in with password and TOTP (RFC 6238); users and devices with per-role management rules; `tenant:create`, `admin:code`, `tenant:branding` and `phone:code` commands | `src/modules/identity`, `src/common/auth` | Done, tested (13 e2e) |
 | Groups: paged list with filters (name or code, status, any level of place, field officer, programme), read a group, hand groups to a field officer (one or many; groups themselves are created in the app, FG §5.1); location and programme lookups; phones in one stored form (`src/common/phone.ts`, mobile numbers only, read in the tenant's country) | `src/modules/groups`, `src/database/admin-areas.ts`, `data/admin-areas` | Done, tested (11 e2e) |
 | Auth: JWT guard, roles, group scope | `src/common/auth` | Done |
+| Who does what: a permission catalogue with the roles that may ever hold each (`common/auth/permissions.ts`), platform limits per tenant (`/v1/platform/tenants/{id}/permissions`), administrators' grants (`/v1/permissions`), FG §3 by default; the money and privacy guardrails are not permissions | `src/modules/permissions` | Done, tested |
+| Platform console: list, create and configure tenants, open one as its administrator (audit marked as platform) | `src/modules/platform` | Done, tested |
 | Loans approval, cycles and share-out, corrections (maker-checker), reporting schema, statements (PDF + QR), integrations | — | Next, in the weeks 6–9 build |
 
 ## Tests

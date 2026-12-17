@@ -12,6 +12,7 @@ import { GroupsModule } from './modules/groups/groups.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { RedisModule, redisConnection } from './modules/health/redis.provider.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
+import { PermissionsModule } from './modules/permissions/permissions.module.js';
 import { PlatformModule } from './modules/platform/platform.module.js';
 import { StorageModule } from './modules/storage/storage.module.js';
 import { SyncModule } from './modules/sync/sync.module.js';
@@ -48,6 +49,7 @@ export const coreImports = [
 		IdentityModule,
 		GroupsModule,
 		SyncModule,
+		PermissionsModule,
 		PlatformModule,
 	],
 	providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

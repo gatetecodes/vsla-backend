@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { CurrentPrincipal, Roles } from '../../common/auth/decorators.js';
 import type { Principal } from '../../common/auth/principal.js';
 import { tenantProfileSchema } from '../identity/identity.schemas.js';
+import { permissionsViewSchema, setLimitsSchema } from '../permissions/permissions.schemas.js';
 import { createTenantSchema, platformTenantsSchema, tenantSessionSchema, updateTenantSchema } from './platform.schemas.js';
 import { PlatformService } from './platform.service.js';
 
@@ -37,6 +38,23 @@ export class PlatformController {
 		@Body({ schema: updateTenantSchema }) body: z.infer<typeof updateTenantSchema>,
 	) {
 		return this.platform.update(p, id, body);
+	}
+
+	@Get('tenants/:id/permissions')
+	@ApiOkResponse({ standardSchema: permissionsViewSchema })
+	permissions(@CurrentPrincipal() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
+		return this.platform.permissionsOf(p, id);
+	}
+
+	/** Narrowing a limit also takes the permission away from roles that held it. */
+	@Put('tenants/:id/permissions')
+	@ApiOkResponse({ standardSchema: permissionsViewSchema })
+	setLimits(
+		@CurrentPrincipal() p: Principal,
+		@Param('id', ParseUUIDPipe) id: string,
+		@Body({ schema: setLimitsSchema }) body: z.infer<typeof setLimitsSchema>,
+	) {
+		return this.platform.setLimits(p, id, body.limits);
 	}
 
 	/** Opens a tenant as its administrator; the portal keeps the operator's own session to come back to. */

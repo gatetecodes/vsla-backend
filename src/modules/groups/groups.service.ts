@@ -6,6 +6,7 @@ import { ScopeService } from '../../common/auth/scope.service.js';
 import { TenantDb, type Tx } from '../../database/database.module.js';
 import { adminAreas, groups, members, programmes, userGroups, users } from '../../database/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
+import { PermissionsService } from '../permissions/permissions.service.js';
 import type { areaRefSchema, areasQuerySchema, groupListQuerySchema, groupSchema } from './groups.schemas.js';
 
 type Group = z.infer<typeof groupSchema>;
@@ -24,6 +25,7 @@ export class GroupsService {
 		private readonly db: TenantDb,
 		private readonly scope: ScopeService,
 		private readonly audit: AuditService,
+		private readonly permissions: PermissionsService,
 	) {}
 
 	async list(p: Principal, q: z.infer<typeof groupListQuerySchema>) {
@@ -75,6 +77,7 @@ export class GroupsService {
 	 */
 	async assignFieldOfficer(p: Principal, groupIds: string[], fieldOfficerUserId: string | null): Promise<{ changed: number }> {
 		return this.db.run(p.tenantId, async (tx) => {
+			await this.permissions.assert(tx, p, 'groups.assign_officer');
 			await this.checkFieldOfficer(tx, fieldOfficerUserId);
 			const ids = [...new Set(groupIds)];
 			const rows = await tx
