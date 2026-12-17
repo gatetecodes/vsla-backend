@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { ACCOUNTS, booksDifference } from '@vsla/rules';
 import { and, count, eq, max } from 'drizzle-orm';
@@ -14,14 +14,11 @@ import {
 	areasSchema,
 	assignFieldOfficerResultSchema,
 	assignFieldOfficerSchema,
-	createGroupSchema,
-	groupCreatedSchema,
 	groupListQuerySchema,
 	groupListSchema,
 	groupSchema,
 	groupSummarySchema,
 	programmesSchema,
-	updateGroupSchema,
 } from './groups.schemas.js';
 import { GroupsService } from './groups.service.js';
 
@@ -43,14 +40,6 @@ export class GroupsController {
 		return this.groups.list(p, q);
 	}
 
-	/** Registers a group in `setup`; its constitution, members and opening balances come from the app (screens 06–14). */
-	@Post()
-	@Roles('admin', 'programme_staff', 'field_officer')
-	@ApiOkResponse({ standardSchema: groupCreatedSchema })
-	create(@CurrentPrincipal() p: Principal, @Body({ schema: createGroupSchema }) body: z.infer<typeof createGroupSchema>) {
-		return this.groups.create(p, body);
-	}
-
 	/** Hands several groups to one field officer, or to none; the previous officer loses access to them at once. */
 	@Post('field-officer')
 	@Roles('admin', 'programme_staff')
@@ -66,17 +55,6 @@ export class GroupsController {
 	@ApiOkResponse({ standardSchema: groupSchema })
 	get(@CurrentPrincipal() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
 		return this.groups.get(p, id);
-	}
-
-	@Patch(':id')
-	@Roles('admin', 'programme_staff', 'field_officer')
-	@ApiOkResponse({ standardSchema: groupSchema })
-	update(
-		@CurrentPrincipal() p: Principal,
-		@Param('id', ParseUUIDPipe) id: string,
-		@Body({ schema: updateGroupSchema }) body: z.infer<typeof updateGroupSchema>,
-	) {
-		return this.groups.update(p, id, body);
 	}
 
 	/** Balances straight from the ledger, the books self-check and data freshness (the dashboard shows synced data only). */

@@ -1,8 +1,10 @@
 /**
- * Groups end to end: the registry staff manage in the portal (list with filters, create, read, change), the location
- * lookups behind its forms, and the scope rules (field officers see and change only their own groups; tenants are apart).
+ * Groups end to end: what the portal reads (list with filters, a group, the location lookups behind the filters), handing
+ * groups to a field officer, and the scope rules (field officers see only their own groups; tenants are apart). Groups
+ * are created in the app (FG §5.1), so these tests add them to the database as sync would.
  */
 import request from 'supertest';
+import { uuidv7 } from 'uuidv7';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEMO } from '../src/database/seed.js';
 import { OTHER, OWNER, startApp, type TestApp } from './support.js';
@@ -33,7 +35,18 @@ describe.skipIf(!OWNER)('groups (e2e)', () => {
 		const [v] = await children(cell?.id);
 		return { village: v as Area, district: d };
 	};
-	const group = (over: Record<string, unknown>) => ({ meetingFrequency: 'weekly', meetingDay: 2, meetingTime: '09:30', ...over });
+	/** A group as the app's sync would leave it: in setup, in a village, maybe with a field officer. */
+	const addGroup = async (name: string, code: string, villageId: string, fieldOfficer: string | null = null): Promise<string> => {
+		const id = uuidv7();
+		await t.owner((c) =>
+			c.query(
+				`insert into groups (id, tenant_id, code, name, admin_area_id, meeting_frequency, meeting_day, meeting_time, field_officer_user_id)
+				 values ($1, $2, $3, $4, $5, 'weekly', 2, '09:30', $6)`,
+				[id, DEMO.tenantId, code, name, villageId, fieldOfficer],
+			),
+		);
+		return id;
+	};
 
 	beforeAll(async () => {
 		t = await startApp('groups');
@@ -75,54 +88,21 @@ describe.skipIf(!OWNER)('groups (e2e)', () => {
 		expect(await children()).toHaveLength(5);
 	});
 
-	describe('creating', () => {
-		it('registers a group in setup, with a code made from its name', async () => {
-			const { village: v } = await village('Huye', 'Tumba');
-			const res = await http()
-				.post('/v1/groups')
-				.set(as(staff))
-				.send(group({ name: 'Imbere Heza', adminAreaId: v.id, fieldOfficerUserId: DEMO.fieldOfficer }))
-				.expect(201);
-			expect(res.body.code).toBe('IM01');
-			const again = await http()
-				.post('/v1/groups')
-				.set(as(staff))
-				.send(group({ name: 'Imena', adminAreaId: v.id }))
-				.expect(201);
-			expect(again.body.code).toBe('IM02');
-			const got = await http().get(`/v1/groups/${res.body.id}`).set(as(staff)).expect(200);
-			expect(got.body).toMatchObject({ status: 'setup', fieldOfficer: { id: DEMO.fieldOfficer }, meeting: { day: 2, time: '09:30' } });
-			expect(got.body.area.map((a: Area) => a.name).slice(0, 3)).toEqual(['Southern Province', 'Huye', 'Tumba']);
+	it('has no way to create or edit a group: field staff set groups up in the app', async () => {
+		const { village: v } = await village('Huye', 'Tumba');
+		await addGroup('Imbere Heza', 'IM01', v.id, DEMO.fieldOfficer);
+		await addGroup('Imena', 'IM02', v.id);
+		const create = await http().post('/v1/groups').set(as(staff)).send({ name: 'Portal group', adminAreaId: v.id });
+		expect(create.status).toBe(404);
+		const edit = await http().patch(`/v1/groups/${DEMO.groupId}`).set(as(staff)).send({ name: 'Renamed' });
+		expect(edit.status).toBe(404);
+		const got = await http().get(`/v1/groups?q=IM01`).set(as(staff)).expect(200);
+		expect(got.body.items[0]).toMatchObject({
+			status: 'setup',
+			fieldOfficer: { id: DEMO.fieldOfficer },
+			meeting: { day: 2, time: '09:30' },
 		});
-
-		it('refuses a code already in use, a place above village level and a champion as field officer', async () => {
-			const { village: v } = await village('Gisagara', 'Save');
-			const taken = await http()
-				.post('/v1/groups')
-				.set(as(staff))
-				.send(group({ name: 'Copy', code: 'tw01', adminAreaId: v.id }));
-			expect([taken.status, taken.body.code]).toEqual([409, 'code_taken']);
-			const cell = v.parentId as string;
-			const high = await http()
-				.post('/v1/groups')
-				.set(as(staff))
-				.send(group({ name: 'Too high', adminAreaId: cell }));
-			expect([high.status, high.body.code]).toEqual([400, 'area_not_lowest_level']);
-			const wrong = await http()
-				.post('/v1/groups')
-				.set(as(staff))
-				.send(group({ name: 'Wrong officer', adminAreaId: v.id, fieldOfficerUserId: DEMO.champion }));
-			expect([wrong.status, wrong.body.code]).toEqual([400, 'invalid_field_officer']);
-		});
-
-		it('is for staff, not champions', async () => {
-			const { village: v } = await village('Gisagara', 'Save');
-			await http()
-				.post('/v1/groups')
-				.set(as(champion))
-				.send(group({ name: 'Mine', adminAreaId: v.id }))
-				.expect(403);
-		});
+		expect(got.body.items[0].area.map((a: Area) => a.name).slice(0, 3)).toEqual(['Southern Province', 'Huye', 'Tumba']);
 	});
 
 	describe('filters', () => {
@@ -143,16 +123,8 @@ describe.skipIf(!OWNER)('groups (e2e)', () => {
 	});
 
 	describe('field officers', () => {
-		it('own the groups they create and see only their portfolio', async () => {
-			const { village: v } = await village('Gisagara', 'Kansi');
-			const res = await http()
-				.post('/v1/groups')
-				.set(as(officer))
-				.send(group({ name: 'Abishyizehamwe', adminAreaId: v.id, fieldOfficerUserId: null }))
-				.expect(201);
-			const got = await http().get(`/v1/groups/${res.body.id}`).set(as(officer)).expect(200);
-			expect(got.body.fieldOfficer).toMatchObject({ id: DEMO.fieldOfficer });
-
+		it('see only the groups that name them', async () => {
+			await addGroup('Abishyizehamwe', 'AB01', (await village('Gisagara', 'Kansi')).village.id, DEMO.fieldOfficer);
 			const list = await http().get('/v1/groups').set(as(officer)).expect(200);
 			expect(list.body.items.map((g: { name: string }) => g.name).sort()).toEqual(['Abishyizehamwe', 'Imbere Heza', 'Twisungane']);
 			const imena = (await http().get('/v1/groups').query({ q: 'imena' }).set(as(staff)).expect(200)).body.items[0];
@@ -161,56 +133,18 @@ describe.skipIf(!OWNER)('groups (e2e)', () => {
 		});
 
 		it('cannot hand a group to someone else', async () => {
-			const res = await http().patch(`/v1/groups/${DEMO.groupId}`).set(as(officer)).send({ fieldOfficerUserId: null });
+			const res = await http()
+				.post('/v1/groups/field-officer')
+				.set(as(officer))
+				.send({ groupIds: [DEMO.groupId], fieldOfficerUserId: null });
 			expect(res.status).toBe(403);
-		});
-	});
-
-	describe('changing', () => {
-		it('renames a group and keeps its people', async () => {
-			const tw = (await http().get(`/v1/groups/${DEMO.groupId}`).set(as(staff)).expect(200)).body;
-			const renamed = await http().patch(`/v1/groups/${DEMO.groupId}`).set(as(staff)).send({ name: 'Twisungane B' }).expect(200);
-			expect(renamed.body).toMatchObject({
-				name: 'Twisungane B',
-				champions: [{ id: DEMO.champion }],
-				fieldOfficer: { id: DEMO.fieldOfficer },
-			});
-			await http().patch(`/v1/groups/${DEMO.groupId}`).set(as(staff)).send({ name: tw.name }).expect(200);
-		});
-
-		it('moves a group to another field officer, and the old one loses it', async () => {
-			const created = await http()
-				.post('/v1/groups')
-				.set(as(staff))
-				.send(
-					group({
-						name: 'Turwanyubukene',
-						adminAreaId: (await village('Gisagara', 'Ndora')).village.id,
-						fieldOfficerUserId: DEMO.fieldOfficer,
-					}),
-				)
-				.expect(201);
-			await http().get(`/v1/groups/${created.body.id}`).set(as(officer)).expect(200);
-			await http().patch(`/v1/groups/${created.body.id}`).set(as(staff)).send({ fieldOfficerUserId: null }).expect(200);
-			await http().get(`/v1/groups/${created.body.id}`).set(as(officer)).expect(403);
 		});
 	});
 
 	describe('handing groups to a field officer', () => {
 		it('moves several groups at once; the old officer loses them and the new one gains them', async () => {
 			const { village: v } = await village('Gisagara', 'Musha');
-			const ids: string[] = [];
-			for (const name of ['Dukorere Hamwe', 'Dufatanye']) {
-				ids.push(
-					(
-						await http()
-							.post('/v1/groups')
-							.set(as(staff))
-							.send(group({ name, adminAreaId: v.id }))
-							.expect(201)
-					).body.id,
-				);
-			}
+			const ids = [await addGroup('Dukorere Hamwe', 'DH01', v.id), await addGroup('Dufatanye', 'DF01', v.id)];
 			const to = (fieldOfficerUserId: string | null) =>
 				http().post('/v1/groups/field-officer').set(as(staff)).send({ groupIds: ids, fieldOfficerUserId });
 
@@ -228,6 +162,7 @@ describe.skipIf(!OWNER)('groups (e2e)', () => {
 		it('is for admins and programme staff, and only to an active field officer', async () => {
 			const body = { groupIds: [DEMO.groupId], fieldOfficerUserId: DEMO.fieldOfficer };
 			await http().post('/v1/groups/field-officer').set(as(officer)).send(body).expect(403);
+			await http().post('/v1/groups/field-officer').set(as(champion)).send(body).expect(403);
 			const wrong = await http()
 				.post('/v1/groups/field-officer')
 				.set(as(staff))

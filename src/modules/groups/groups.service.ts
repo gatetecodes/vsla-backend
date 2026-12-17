@@ -1,20 +1,12 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, count, eq, ilike, inArray, isNull, max, or, type SQL, sql } from 'drizzle-orm';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { and, asc, count, eq, ilike, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Principal } from '../../common/auth/principal.js';
 import { ScopeService } from '../../common/auth/scope.service.js';
-import { newId } from '../../common/ids.js';
 import { TenantDb, type Tx } from '../../database/database.module.js';
 import { adminAreas, groups, members, programmes, userGroups, users } from '../../database/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
-import type {
-	areaRefSchema,
-	areasQuerySchema,
-	createGroupSchema,
-	groupListQuerySchema,
-	groupSchema,
-	updateGroupSchema,
-} from './groups.schemas.js';
+import type { areaRefSchema, areasQuerySchema, groupListQuerySchema, groupSchema } from './groups.schemas.js';
 
 type Group = z.infer<typeof groupSchema>;
 type AreaRef = z.infer<typeof areaRefSchema>;
@@ -22,7 +14,10 @@ type Row = typeof groups.$inferSelect;
 
 const seesWholeTenant = (p: Principal) => p.role === 'admin' || p.role === 'programme_staff';
 
-/** Group registry for the portal: list with filters, create, read and change. Money and members come from sync. */
+/**
+ * Groups for the portal: list with filters, read, and who supports them. Groups are created and set up in the app by
+ * field staff (FG §5.1) and arrive by sync; the portal changes only the field officer, a staff decision.
+ */
 @Injectable()
 export class GroupsService {
 	constructor(
@@ -71,68 +66,6 @@ export class GroupsService {
 		return this.db.run(p.tenantId, async (tx) => {
 			const row = await this.visibleGroup(tx, p, id);
 			return (await this.describe(tx, [row]))[0] as Group;
-		});
-	}
-
-	async create(p: Principal, req: z.infer<typeof createGroupSchema>): Promise<{ id: string; code: string }> {
-		return this.db.run(p.tenantId, async (tx) => {
-			// A field officer's new group is theirs: they cannot hand it to someone else.
-			const fieldOfficerUserId = p.role === 'field_officer' ? p.userId : (req.fieldOfficerUserId ?? null);
-			await this.checkArea(tx, req.adminAreaId);
-			await this.checkProgramme(tx, req.programmeId ?? null);
-			await this.checkFieldOfficer(tx, fieldOfficerUserId);
-			const code = req.code ?? (await this.nextCode(tx, req.name));
-			await this.assertCodeFree(tx, code);
-
-			const id = newId();
-			await tx.insert(groups).values({
-				id,
-				tenantId: p.tenantId,
-				code,
-				name: req.name,
-				adminAreaId: req.adminAreaId,
-				programmeId: req.programmeId ?? null,
-				meetingFrequency: req.meetingFrequency,
-				meetingDay: req.meetingDay,
-				meetingTime: req.meetingTime,
-				fieldOfficerUserId,
-				status: 'setup',
-			});
-			await this.audit.record(tx, {
-				tenantId: p.tenantId,
-				actorUserId: p.userId,
-				action: 'group.create',
-				entity: 'group',
-				entityId: id,
-				after: { code, name: req.name, adminAreaId: req.adminAreaId, fieldOfficerUserId },
-			});
-			return { id, code };
-		});
-	}
-
-	async update(p: Principal, id: string, req: z.infer<typeof updateGroupSchema>): Promise<Group> {
-		return this.db.run(p.tenantId, async (tx) => {
-			const before = await this.visibleGroup(tx, p, id);
-			if (p.role === 'field_officer' && req.fieldOfficerUserId !== undefined && req.fieldOfficerUserId !== p.userId) {
-				throw new ForbiddenException({ code: 'role_not_allowed' });
-			}
-			if (req.adminAreaId) await this.checkArea(tx, req.adminAreaId);
-			if (req.programmeId !== undefined) await this.checkProgramme(tx, req.programmeId);
-			if (req.fieldOfficerUserId !== undefined) await this.checkFieldOfficer(tx, req.fieldOfficerUserId);
-			if (req.code && req.code !== before.code) await this.assertCodeFree(tx, req.code);
-
-			if (Object.keys(req).length) await tx.update(groups).set(req).where(eq(groups.id, id));
-			await this.audit.record(tx, {
-				tenantId: p.tenantId,
-				actorUserId: p.userId,
-				action: 'group.update',
-				entity: 'group',
-				entityId: id,
-				before: { code: before.code, name: before.name, adminAreaId: before.adminAreaId, fieldOfficerUserId: before.fieldOfficerUserId },
-				after: req,
-			});
-			const [row] = await tx.select().from(groups).where(eq(groups.id, id));
-			return (await this.describe(tx, [row as Row]))[0] as Group;
 		});
 	}
 
@@ -250,23 +183,6 @@ export class GroupsService {
 		}));
 	}
 
-	/** Groups sit in a village: the lowest level loaded for the tenant's country. */
-	private async checkArea(tx: Tx, areaId: string) {
-		const [area] = await tx.select().from(adminAreas).where(eq(adminAreas.id, areaId));
-		if (!area) throw new BadRequestException({ code: 'unknown_area' });
-		const [deepest] = await tx
-			.select({ level: max(adminAreas.level) })
-			.from(adminAreas)
-			.where(eq(adminAreas.country, area.country));
-		if (area.level !== deepest?.level) throw new BadRequestException({ code: 'area_not_lowest_level' });
-	}
-
-	private async checkProgramme(tx: Tx, programmeId: string | null) {
-		if (!programmeId) return;
-		const [found] = await tx.select({ id: programmes.id }).from(programmes).where(eq(programmes.id, programmeId));
-		if (!found) throw new BadRequestException({ code: 'unknown_programme' });
-	}
-
 	private async checkFieldOfficer(tx: Tx, userId: string | null) {
 		if (!userId) return;
 		const [u] = await tx
@@ -274,32 +190,6 @@ export class GroupsService {
 			.from(users)
 			.where(and(eq(users.id, userId), eq(users.role, 'field_officer'), eq(users.status, 'active')));
 		if (!u) throw new BadRequestException({ code: 'invalid_field_officer' });
-	}
-
-	private async assertCodeFree(tx: Tx, code: string) {
-		const [taken] = await tx.select({ id: groups.id }).from(groups).where(eq(groups.code, code));
-		if (taken) throw new ConflictException({ code: 'code_taken' });
-	}
-
-	/** Two letters of the name and the first free number: Twisungane → TW01, then TW02. */
-	private async nextCode(tx: Tx, name: string): Promise<string> {
-		const letters = name
-			.normalize('NFD')
-			.replace(/[^A-Za-z]/g, '')
-			.toUpperCase();
-		const prefix = letters.length >= 2 ? letters.slice(0, 2) : 'GR';
-		const taken = new Set(
-			(
-				await tx
-					.select({ code: groups.code })
-					.from(groups)
-					.where(ilike(groups.code, `${prefix}%`))
-			).map((r) => r.code.toUpperCase()),
-		);
-		for (let n = 1; ; n++) {
-			const code = `${prefix}${String(n).padStart(2, '0')}`;
-			if (!taken.has(code)) return code;
-		}
 	}
 }
 
