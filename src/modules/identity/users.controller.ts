@@ -15,7 +15,10 @@ import { UsersService } from './users.service.js';
 
 const createdSchema = z.object({ id: z.uuid() });
 
-/** Portal: staff create users, hand out activation codes and sign devices out. Scope is checked per user in UsersService. */
+/**
+ * Portal: administrators create users, hand out activation codes and sign devices out (FG §3). Programme staff and field
+ * officers may read users and devices in their scope, and anyone may sign out their own phone.
+ */
 @ApiTags('users')
 @ApiBearerAuth()
 @Controller('v1')

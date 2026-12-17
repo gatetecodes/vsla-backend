@@ -13,6 +13,7 @@ type Area = { id: string; level: number; name: string; parentId: string | null }
 
 describe.skipIf(!OWNER)('groups (e2e)', () => {
 	let t: TestApp;
+	let admin: string;
 	let staff: string;
 	let officer: string;
 	let champion: string;
@@ -50,6 +51,7 @@ describe.skipIf(!OWNER)('groups (e2e)', () => {
 
 	beforeAll(async () => {
 		t = await startApp('groups');
+		admin = await t.tokens.sign({ userId: DEMO.admin, tenantId: DEMO.tenantId, role: 'admin' });
 		staff = await t.tokens.sign({ userId: DEMO.programmeStaff, tenantId: DEMO.tenantId, role: 'programme_staff' });
 		officer = await t.tokens.sign({ userId: DEMO.fieldOfficer, tenantId: DEMO.tenantId, role: 'field_officer' });
 		champion = await t.tokens.sign({ userId: DEMO.champion, tenantId: DEMO.tenantId, role: 'champion' });
@@ -146,7 +148,7 @@ describe.skipIf(!OWNER)('groups (e2e)', () => {
 			const { village: v } = await village('Gisagara', 'Musha');
 			const ids = [await addGroup('Dukorere Hamwe', 'DH01', v.id), await addGroup('Dufatanye', 'DF01', v.id)];
 			const to = (fieldOfficerUserId: string | null) =>
-				http().post('/v1/groups/field-officer').set(as(staff)).send({ groupIds: ids, fieldOfficerUserId });
+				http().post('/v1/groups/field-officer').set(as(admin)).send({ groupIds: ids, fieldOfficerUserId });
 
 			expect((await to(DEMO.fieldOfficer).expect(201)).body).toEqual({ changed: 2 });
 			for (const id of ids) await http().get(`/v1/groups/${id}`).set(as(officer)).expect(200);
@@ -159,18 +161,19 @@ describe.skipIf(!OWNER)('groups (e2e)', () => {
 			for (const id of ids) await http().get(`/v1/groups/${id}`).set(as(officer)).expect(403);
 		});
 
-		it('is for admins and programme staff, and only to an active field officer', async () => {
+		it('is for administrators only (FG §3), and only to an active field officer', async () => {
 			const body = { groupIds: [DEMO.groupId], fieldOfficerUserId: DEMO.fieldOfficer };
+			await http().post('/v1/groups/field-officer').set(as(staff)).send(body).expect(403);
 			await http().post('/v1/groups/field-officer').set(as(officer)).send(body).expect(403);
 			await http().post('/v1/groups/field-officer').set(as(champion)).send(body).expect(403);
 			const wrong = await http()
 				.post('/v1/groups/field-officer')
-				.set(as(staff))
+				.set(as(admin))
 				.send({ ...body, fieldOfficerUserId: DEMO.champion });
 			expect([wrong.status, wrong.body.code]).toEqual([400, 'invalid_field_officer']);
 			const unknown = await http()
 				.post('/v1/groups/field-officer')
-				.set(as(staff))
+				.set(as(admin))
 				.send({ ...body, groupIds: [OTHER.groupId] });
 			expect([unknown.status, unknown.body.code]).toEqual([400, 'unknown_group']);
 		});

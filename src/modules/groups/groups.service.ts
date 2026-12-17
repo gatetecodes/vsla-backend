@@ -70,7 +70,7 @@ export class GroupsService {
 	}
 
 	/**
-	 * Hands groups to one field officer, or to none. Admins and programme staff only (the controller's roles). The old
+	 * Hands groups to one field officer, or to none. Administrators only (the controller's roles; FG §3). The old
 	 * officer loses access with the column: there is no other link to undo. Groups already with that officer are left out.
 	 */
 	async assignFieldOfficer(p: Principal, groupIds: string[], fieldOfficerUserId: string | null): Promise<{ changed: number }> {

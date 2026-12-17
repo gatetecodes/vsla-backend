@@ -42,7 +42,7 @@ export class GroupsController {
 
 	/** Hands several groups to one field officer, or to none; the previous officer loses access to them at once. */
 	@Post('field-officer')
-	@Roles('admin', 'programme_staff')
+	@Roles('admin')
 	@ApiOkResponse({ standardSchema: assignFieldOfficerResultSchema })
 	assignFieldOfficer(
 		@CurrentPrincipal() p: Principal,

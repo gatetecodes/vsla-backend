@@ -18,11 +18,14 @@ import { REDIS } from '../health/redis.provider.js';
 import { type CodeKeys, type CodePurpose, codeKeys, issueCode } from './codes.js';
 import type { createUserRequestSchema, deviceSchema, userSchema } from './identity.schemas.js';
 
-/** Who may create and manage whom. A field officer manages only champions of their own groups. */
+/**
+ * Who may create and manage whom: accounts, activation codes and other people's devices. The FG's roles table (§3) gives
+ * "manage accounts/permissions" to the system administrator alone; programme staff view, field staff support their groups.
+ */
 export const MANAGES: Record<Role, readonly Role[]> = {
 	admin: ['admin', 'programme_staff', 'field_officer', 'champion'],
-	programme_staff: ['field_officer', 'champion'],
-	field_officer: ['champion'],
+	programme_staff: [],
+	field_officer: [],
 	champion: [],
 	member: [],
 };
@@ -94,8 +97,7 @@ export class UsersService {
 
 	async create(p: Principal, req: z.infer<typeof createUserRequestSchema>): Promise<{ id: string }> {
 		return this.db.run(p.tenantId, async (tx) => {
-			const groupIds = req.groupId ? [req.groupId] : [];
-			await this.assertCanManage(tx, p, req.role, groupIds);
+			this.assertCanManage(p, req.role);
 			if (req.groupId) {
 				const [found] = await tx.select({ id: groups.id }).from(groups).where(eq(groups.id, req.groupId));
 				if (!found) throw new BadRequestException({ code: 'unknown_group' });
@@ -206,22 +208,12 @@ export class UsersService {
 	private async managedUser(tx: Tx, p: Principal, userId: string) {
 		const [user] = await tx.select().from(users).where(eq(users.id, userId));
 		if (!user) throw new NotFoundException();
-		const memberships = await tx.select({ groupId: userGroups.groupId }).from(userGroups).where(eq(userGroups.userId, userId));
-		await this.assertCanManage(
-			tx,
-			p,
-			user.role as Role,
-			memberships.map((m) => m.groupId),
-		);
+		this.assertCanManage(p, user.role as Role);
 		return user;
 	}
 
-	private async assertCanManage(tx: Tx, p: Principal, role: Role, groupIds: string[]) {
+	private assertCanManage(p: Principal, role: Role) {
 		if (!MANAGES[p.role].includes(role)) throw new ForbiddenException({ code: 'role_not_allowed' });
-		if (p.role === 'field_officer') {
-			const mine = new Set(await this.scope.groupIds(tx, p));
-			if (!groupIds.length || groupIds.some((g) => !mine.has(g))) throw new ForbiddenException({ code: 'outside_portfolio' });
-		}
 	}
 
 	/** Admins and programme staff see everyone; a field officer sees themselves and the champions of their groups. */

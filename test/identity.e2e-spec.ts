@@ -25,6 +25,7 @@ const newDeviceKey = (): DeviceKey => {
 
 describe.skipIf(!OWNER)('identity (e2e)', () => {
 	let t: TestApp;
+	let admin: string;
 	let staff: string;
 	let officer: string;
 	const http = () => request(t.app.getHttpServer());
@@ -54,6 +55,7 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 
 	beforeAll(async () => {
 		t = await startApp('identity');
+		admin = await t.tokens.sign({ userId: DEMO.admin, tenantId: DEMO.tenantId, role: 'admin' });
 		staff = await t.tokens.sign({ userId: DEMO.programmeStaff, tenantId: DEMO.tenantId, role: 'programme_staff' });
 		officer = await t.tokens.sign({ userId: DEMO.fieldOfficer, tenantId: DEMO.tenantId, role: 'field_officer' });
 	}, 60_000);
@@ -67,8 +69,8 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 		const key = newDeviceKey();
 
 		it('activates a phone with the code, however the number is written, and returns the tenant profile and groups', async () => {
-			userId = await createChampion(staff, '0788 123 456');
-			const code = await deviceCode(staff, userId);
+			userId = await createChampion(admin, '0788 123 456');
+			const code = await deviceCode(admin, userId);
 			expect(code).toMatch(/^\d{6}$/);
 			const res = await activate('+250788123456', code, key).expect(200);
 			expect(res.body).toMatchObject({
@@ -85,15 +87,15 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 
 		it('refuses a used code', async () => {
 			// The code was consumed above; a fresh key and install cannot reuse it.
-			const code = await deviceCode(staff, userId);
+			const code = await deviceCode(admin, userId);
 			await activate('0788123456', code, newDeviceKey()).expect(200);
 			const again = await activate('0788123456', code, newDeviceKey()).expect(400);
 			expect(again.body.code).toBe('invalid_code');
 		});
 
 		it('kills a code after five wrong tries, even if the right one follows', async () => {
-			const id = await createChampion(staff, '0722 000 111');
-			const code = await deviceCode(staff, id);
+			const id = await createChampion(admin, '0722 000 111');
+			const code = await deviceCode(admin, id);
 			const wrong = code === '000000' ? '111111' : '000000';
 			for (let i = 0; i < 4; i++) expect((await activate('0722000111', wrong, newDeviceKey()).expect(400)).body.code).toBe('invalid_code');
 			expect((await activate('0722000111', wrong, newDeviceKey()).expect(400)).body.code).toBe('too_many_attempts');
@@ -134,9 +136,11 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 		});
 
 		it('signs a device out at once: current tokens and new assertions are refused', async () => {
+			// The champion's field officer sees the phone (support) but cannot sign it out: that is the administrator's (FG §3).
 			const list = await http().get('/v1/devices').query({ userId }).set(as(officer)).expect(200);
 			expect(list.body.devices.find((d: { id: string }) => d.id === deviceId)).toMatchObject({ status: 'active', label: 'Tecno Spark' });
-			await http().post(`/v1/devices/${deviceId}/revoke`).set(as(officer)).expect(204);
+			await http().post(`/v1/devices/${deviceId}/revoke`).set(as(officer)).expect(403);
+			await http().post(`/v1/devices/${deviceId}/revoke`).set(as(admin)).expect(204);
 			expect((await http().get('/v1/me').set(as(accessToken)).expect(401)).body.code).toBe('device_revoked');
 			const a = await assertion(key, deviceId, userId);
 			expect((await http().post('/v1/auth/token').send({ assertion: a }).expect(401)).body.code).toBe('device_revoked');
@@ -144,28 +148,22 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 	});
 
 	describe('who manages whom', () => {
-		it('lets a field officer create champions in their own groups only', async () => {
-			await createChampion(officer, '0733 111 222');
-			await http()
-				.post('/v1/users')
-				.set(as(officer))
-				.send({ name: 'Not allowed', role: 'programme_staff', email: 'x@rdi.test' })
-				.expect(403);
-			// Outside the officer's portfolio: refused before anything is looked up, so it reveals nothing about the group.
-			const elsewhere = await http()
-				.post('/v1/users')
-				.set(as(officer))
-				.send({ name: 'Elsewhere', role: 'champion', phone: '0733 999 000', groupId: OTHER.groupId })
-				.expect(403);
-			expect(elsewhere.body.code).toBe('outside_portfolio');
+		it('leaves accounts and codes to administrators (FG §3)', async () => {
+			const champion = { name: 'Not allowed', role: 'champion', phone: '0733 111 222', groupId: DEMO.groupId };
+			for (const by of [staff, officer]) {
+				const res = await http().post('/v1/users').set(as(by)).send(champion).expect(403);
+				expect(res.body.code).toBe('role_not_allowed');
+				await http().post(`/v1/users/${DEMO.champion}/codes`).set(as(by)).send({ purpose: 'device' }).expect(403);
+			}
+			await http().post('/v1/users').set(as(admin)).send(champion).expect(201);
 		});
 
 		it('validates the user and keeps personal data out of the list', async () => {
-			await http().post('/v1/users').set(as(staff)).send({ name: 'No phone', role: 'champion', groupId: DEMO.groupId }).expect(400);
+			await http().post('/v1/users').set(as(admin)).send({ name: 'No phone', role: 'champion', groupId: DEMO.groupId }).expect(400);
 			// A field officer's groups are set on each group, never from the user form.
 			await http()
 				.post('/v1/users')
-				.set(as(staff))
+				.set(as(admin))
 				.send({ name: 'Officer with groups', role: 'field_officer', phone: '0733 222 333', groupId: DEMO.groupId })
 				.expect(400);
 			const list = await http().get('/v1/users').set(as(staff)).expect(200);
@@ -189,10 +187,10 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 		it('sets a password with the code, then enrols the authenticator', async () => {
 			const created = await http()
 				.post('/v1/users')
-				.set(as(staff))
+				.set(as(admin))
 				.send({ name: 'Alice Officer', role: 'field_officer', email })
 				.expect(201);
-			const code = (await http().post(`/v1/users/${created.body.id}/codes`).set(as(staff)).send({ purpose: 'portal' }).expect(200)).body
+			const code = (await http().post(`/v1/users/${created.body.id}/codes`).set(as(admin)).send({ purpose: 'portal' }).expect(200)).body
 				.code;
 			expect(code).toMatch(/^\d{8}$/);
 			const setup = await http()
