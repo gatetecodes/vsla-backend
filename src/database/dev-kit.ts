@@ -18,6 +18,7 @@ import { PiiService } from '../common/pii.service.js';
 import { codeKeys, issueCode } from '../modules/identity/codes.js';
 import { brandingFile } from './branding.js';
 import { runMigrations } from './migrate.js';
+import { ensurePlatformTenant } from './platform-tenant.js';
 import { ensureAppRole } from './roles.js';
 import { adminAreas, groups, tenants, users } from './schema/index.js';
 import { DEMO, seed } from './seed.js';
@@ -35,6 +36,9 @@ const PEOPLE: Person[] = [
 	{ id: DEMO.fieldOfficer, name: 'Mugisha Patrick', role: 'field_officer', email: 'officer@rdi.test', phone: '250788000002' },
 	{ id: DEMO.champion, name: 'Mukamana Jeanne', role: 'champion', phone: '250788000001' },
 ];
+
+/** A platform operator (organisation code PLATFORM), with the same password and authenticator as the demo staff. */
+const DEMO_OPERATOR = { id: '0193a0f0-0000-7000-8000-000000000001', name: 'Platform operator', email: 'operator@platform.test' };
 
 const LOGOS = new URL('../../../vsla-infra/tenants/rdi/', import.meta.url);
 
@@ -130,6 +134,7 @@ Portal  ${portal}   organisation code ${DEMO.tenantCode}, password ${DEV_PASSWOR
 ${PEOPLE.filter((p) => p.email)
 	.map((p) => `  ${(p.email as string).padEnd(20)} ${role(p.role)}`)
 	.join('\n')}
+  Platform console: organisation code PLATFORM, ${DEMO_OPERATOR.email} (same password)
   Authenticator code now: ${totpAt(DEV_TOTP_SECRET, step)} (${secondsLeft}s left; next ${totpAt(DEV_TOTP_SECRET, step + 1)}).
   Or add this secret to any authenticator app once: ${DEV_TOTP_SECRET}
 
@@ -202,6 +207,35 @@ async function demoGroups(url: string) {
 	}
 }
 
+/** The PLATFORM tenant and the demo operator, so the platform console can be tried locally. */
+async function devOperator(url: string, pii: PiiService) {
+	const pool = new pg.Pool({ connectionString: url, max: 1 });
+	const db = drizzle(pool);
+	try {
+		const passwordHash = await hashPassword(DEV_PASSWORD);
+		await db.transaction(async (tx) => {
+			const tenantId = await ensurePlatformTenant(tx);
+			await tx.execute(sql`select set_config('app.tenant_id', ${tenantId}, true)`);
+			const login = {
+				name: DEMO_OPERATOR.name,
+				role: 'platform_admin',
+				email: DEMO_OPERATOR.email,
+				passwordHash,
+				totpSecret: pii.encrypt(DEV_TOTP_SECRET),
+				totpEnabledAt: new Date(),
+				totpLastStep: null,
+				status: 'active',
+			};
+			await tx
+				.insert(users)
+				.values({ id: DEMO_OPERATOR.id, tenantId, ...login })
+				.onConflictDoUpdate({ target: users.id, set: login });
+		});
+	} finally {
+		await pool.end();
+	}
+}
+
 async function setup(url: string) {
 	await runMigrations(url);
 	console.log('migrations applied');
@@ -210,7 +244,9 @@ async function setup(url: string) {
 		console.log('app role ready');
 	}
 	await seed(url);
-	await devLogins(url, new PiiService({ get: () => env('PII_KEY') } as never));
+	const pii = new PiiService({ get: () => env('PII_KEY') } as never);
+	await devLogins(url, pii);
+	await devOperator(url, pii);
 	await demoGroups(url);
 	console.log(
 		`demo tenant ${DEMO.tenantCode} ready: Rwanda's locations, ${DEMO_GROUPS.length + 1} groups (Twisungane has ${DEMO.members.length} members), staff and phone logins`,

@@ -69,10 +69,24 @@ export class IdentityController {
 	@Get('me')
 	@ApiOkResponse({ standardSchema: meSchema })
 	async me(@CurrentPrincipal() p: Principal) {
-		return this.db.run(p.tenantId, async (tx) => {
-			const [user] = await tx.select({ id: users.id, name: users.name, role: users.role }).from(users).where(eq(users.id, p.userId));
-			const groups = await this.sessions.groupsOf(tx, p);
-			return { user, tenantId: p.tenantId, tenant: await this.sessions.profile(tx, p.tenantId), groups, groupIds: groups.map((g) => g.id) };
-		});
+		return this.db
+			.run(p.tenantId, async (tx) => {
+				const [own] = await tx.select({ id: users.id, name: users.name, role: users.role }).from(users).where(eq(users.id, p.userId));
+				const groups = await this.sessions.groupsOf(tx, p);
+				const tenant = await this.sessions.profile(tx, p.tenantId);
+				return { own, groups, tenant };
+			})
+			.then(async ({ own, groups, tenant }) => {
+				// An operator who opened this tenant is not one of its users: their name comes from the platform tenant.
+				const user =
+					own ??
+					(p.platformTenantId
+						? await this.db.run(p.platformTenantId, async (tx) => {
+								const [op] = await tx.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, p.userId));
+								return op ? { ...op, role: p.role } : undefined;
+							})
+						: undefined);
+				return { user, tenantId: p.tenantId, tenant, groups, groupIds: groups.map((g) => g.id), platform: !!p.platformTenantId };
+			});
 	}
 }

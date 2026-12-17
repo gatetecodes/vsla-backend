@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigserial, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigserial, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { bytea, createdAt, id, tenantId } from './columns.js';
 
 /**
@@ -151,6 +151,8 @@ export const auditEvents = pgTable(
 		tenantId: tenantId(),
 		seq: bigserial('seq', { mode: 'number' }).notNull(),
 		actorUserId: uuid('actor_user_id'),
+		/** The actor is a platform operator (their user row is in the PLATFORM tenant), not one of the tenant's users. */
+		viaPlatform: boolean('via_platform').notNull().default(false),
 		action: text('action').notNull(),
 		entity: text('entity').notNull(),
 		entityId: uuid('entity_id'),

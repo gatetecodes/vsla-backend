@@ -33,8 +33,8 @@ export type TenantProfile = z.infer<typeof tenantProfileSchema>;
 
 export const directorySchema = tenantProfileSchema.extend({ tenantId: uuid });
 
-export const STAFF_ROLES = ['admin', 'programme_staff', 'field_officer', 'champion'] as const;
-export const PORTAL_ROLES = ['admin', 'programme_staff', 'field_officer'] as const;
+export const STAFF_ROLES = ['admin', 'programme_staff', 'field_officer', 'champion', 'platform_admin'] as const;
+export const PORTAL_ROLES = ['admin', 'programme_staff', 'field_officer', 'platform_admin'] as const;
 
 const userBrief = z.object({ id: uuid, name: z.string(), role: z.string() });
 const groupBrief = z.object({ id: uuid, name: z.string() });
@@ -106,6 +106,8 @@ export const meSchema = z.object({
 	tenant: tenantProfileSchema,
 	groups: z.array(groupBrief),
 	groupIds: z.array(uuid),
+	/** A platform operator has opened this tenant: `user` is the operator, acting as its administrator. */
+	platform: z.boolean(),
 });
 
 // --- Users and devices (portal) ---
@@ -144,7 +146,10 @@ export const createUserRequestSchema = z
 		message: 'only a champion is given a group here; name a field officer on the group',
 		path: ['groupId'],
 	})
-	.refine((u) => !['admin', 'programme_staff'].includes(u.role) || u.email, { message: 'portal staff need an email', path: ['email'] })
+	.refine((u) => !['admin', 'programme_staff', 'platform_admin'].includes(u.role) || u.email, {
+		message: 'portal staff need an email',
+		path: ['email'],
+	})
 	.refine((u) => u.role !== 'field_officer' || u.phone || u.email, {
 		message: 'a field officer needs a phone or an email',
 		path: ['phone'],

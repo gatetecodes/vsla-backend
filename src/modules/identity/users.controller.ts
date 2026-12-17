@@ -22,7 +22,7 @@ const createdSchema = z.object({ id: z.uuid() });
 @ApiTags('users')
 @ApiBearerAuth()
 @Controller('v1')
-@Roles('admin', 'programme_staff', 'field_officer')
+@Roles('admin', 'programme_staff', 'field_officer', 'platform_admin')
 export class UsersController {
 	constructor(private readonly users: UsersService) {}
 

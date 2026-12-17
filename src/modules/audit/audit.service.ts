@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { desc, eq, sql } from 'drizzle-orm';
 import { chainHash } from '../../common/hash.js';
 import { newId } from '../../common/ids.js';
+import { currentPrincipal } from '../../common/request-context.js';
 import type { Tx } from '../../database/database.module.js';
 import { auditEvents } from '../../database/schema/index.js';
 
@@ -13,6 +14,8 @@ export interface AuditInput {
 	entityId?: string | undefined;
 	before?: unknown;
 	after?: unknown;
+	/** A platform operator's action. Read from the request when left out. */
+	viaPlatform?: boolean;
 }
 
 /** Append-only, hash-chained per tenant: logins, personal-data views, exports, configuration changes, corrections. */
@@ -36,6 +39,7 @@ export class AuditService {
 			id,
 			tenantId: input.tenantId,
 			actorUserId: input.actorUserId,
+			viaPlatform: input.viaPlatform ?? currentPrincipal()?.platformTenantId !== undefined,
 			action: input.action,
 			entity: input.entity,
 			entityId: input.entityId,

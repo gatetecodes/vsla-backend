@@ -23,7 +23,12 @@ export class TokenService {
 	}
 
 	sign(p: Principal, ttl = '15m'): Promise<string> {
-		return new SignJWT({ tid: p.tenantId, role: p.role, ...(p.deviceId ? { did: p.deviceId } : {}) })
+		return new SignJWT({
+			tid: p.tenantId,
+			role: p.role,
+			...(p.deviceId ? { did: p.deviceId } : {}),
+			...(p.platformTenantId ? { plt: p.platformTenantId } : {}),
+		})
 			.setProtectedHeader({ alg: 'HS256' })
 			.setSubject(p.userId)
 			.setIssuer(this.issuer)
@@ -58,6 +63,12 @@ export class TokenService {
 	private principal(payload: JWTPayload): Principal {
 		const role = payload.role as Role;
 		if (!payload.sub || typeof payload.tid !== 'string' || !ROLES.includes(role)) throw new Error('malformed token');
-		return { userId: payload.sub, tenantId: payload.tid, role, ...(typeof payload.did === 'string' ? { deviceId: payload.did } : {}) };
+		return {
+			userId: payload.sub,
+			tenantId: payload.tid,
+			role,
+			...(typeof payload.did === 'string' ? { deviceId: payload.did } : {}),
+			...(typeof payload.plt === 'string' ? { platformTenantId: payload.plt } : {}),
+		};
 	}
 }

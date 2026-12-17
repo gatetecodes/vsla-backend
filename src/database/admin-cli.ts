@@ -11,6 +11,9 @@
  * (a champion joins --group, or the tenant's first group). Staff normally do this from the portal's Users page.
  *   pnpm areas:load --tenant RDI
  * loads the tenant country's locations (data/admin-areas/<country>.json; tenant:create does this too) for group addresses.
+ *   pnpm platform:operator --email you@example.com [--name "Your Name"]
+ * a platform operator (decisions, 17 Dec 2026): makes the PLATFORM tenant and the operator if needed, and prints a
+ * setup code. They sign in to the portal with organisation code PLATFORM; more operators are added there.
  * Everything else (more staff, groups, champions) is done in the portal.
  */
 import { parseArgs } from 'node:util';
@@ -24,6 +27,7 @@ import { PiiService } from '../common/pii.service.js';
 import { codeKeys, issueCode } from '../modules/identity/codes.js';
 import { loadAdminAreas } from './admin-areas.js';
 import { brandingFile } from './branding.js';
+import { ensurePlatformTenant } from './platform-tenant.js';
 import * as schema from './schema/index.js';
 
 const { groups, tenants, userGroups, users } = schema;
@@ -111,6 +115,25 @@ async function main() {
 				return issueCode(tx, keys, { tenantId: t.id, userId: u.id, purpose: 'portal', lookupValue: email });
 			});
 			console.log(`setup code for ${email}: ${result.code} (valid until ${result.expiresAt.toISOString()})`);
+		} else if (command === 'platform:operator') {
+			const email = a.email ? normaliseEmail(a.email) : undefined;
+			if (!email) throw new Error('needs --email (and --name for a new operator)');
+			const result = await db.transaction(async (tx) => {
+				const tenantId = await ensurePlatformTenant(tx);
+				await tx.execute(sql`select set_config('app.tenant_id', ${tenantId}, true)`);
+				let [u] = await tx
+					.select({ id: users.id })
+					.from(users)
+					.where(and(eq(users.email, email), eq(users.role, 'platform_admin')));
+				if (!u) {
+					if (!a.name) throw new Error(`no operator ${email} yet; add --name to create them`);
+					u = { id: newId() };
+					await tx.insert(users).values({ id: u.id, tenantId, name: a.name.trim(), role: 'platform_admin', email });
+				}
+				return issueCode(tx, keys, { tenantId, userId: u.id, purpose: 'portal', lookupValue: email });
+			});
+			console.log(`operator setup code for ${email}: ${result.code} (valid until ${result.expiresAt.toISOString()})`);
+			console.log('Open the portal, choose "Use a setup code", organisation PLATFORM.');
 		} else if (command === 'areas:load') {
 			const code = a.tenant?.trim().toUpperCase();
 			if (!code) throw new Error('needs --tenant');
@@ -177,7 +200,7 @@ async function main() {
 			});
 			console.log(`phone code for ${result.name} (${a.phone}): ${result.code} (valid until ${result.expiresAt.toISOString()})`);
 		} else {
-			throw new Error('commands: tenant:create, admin:code, tenant:branding, phone:code, areas:load');
+			throw new Error('commands: tenant:create, admin:code, tenant:branding, phone:code, areas:load, platform:operator');
 		}
 	} finally {
 		await pool.end();

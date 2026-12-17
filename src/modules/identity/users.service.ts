@@ -28,6 +28,8 @@ export const MANAGES: Record<Role, readonly Role[]> = {
 	field_officer: [],
 	champion: [],
 	member: [],
+	/** Operators add fellow operators, in the PLATFORM tenant; inside a tenant they act as its admin. */
+	platform_admin: ['platform_admin'],
 };
 
 /** Longer than any access token lives (15 minutes for the app). */
@@ -216,9 +218,11 @@ export class UsersService {
 		if (!MANAGES[p.role].includes(role)) throw new ForbiddenException({ code: 'role_not_allowed' });
 	}
 
-	/** Admins and programme staff see everyone; a field officer sees themselves and the champions of their groups. */
+	/** Admins, programme staff and operators (in the PLATFORM tenant) see everyone; a field officer sees themselves and their groups' champions. */
 	private async visibleUserIds(tx: Tx, p: Principal): Promise<string[]> {
-		if (p.role === 'admin' || p.role === 'programme_staff') return (await tx.select({ id: users.id }).from(users)).map((r) => r.id);
+		if (p.role === 'admin' || p.role === 'programme_staff' || p.role === 'platform_admin') {
+			return (await tx.select({ id: users.id }).from(users)).map((r) => r.id);
+		}
 		if (p.role !== 'field_officer') return [p.userId];
 		const mine = await this.scope.groupIds(tx, p);
 		if (!mine.length) return [p.userId];

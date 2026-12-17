@@ -20,15 +20,17 @@ pnpm worker:dev                 # notifications queue (second terminal)
 | To try | Sign in with |
 | --- | --- |
 | Portal (`vsla-web`, organisation code `RDI`) | `admin@rdi.test`, `programme@rdi.test` or `officer@rdi.test`, password `rdi-demo-password`, then the authenticator code `pnpm dev:login` prints (or add the printed secret to an authenticator app once) |
+| Platform console (organisation code `PLATFORM`) | `operator@platform.test`, same password and authenticator: tenants, their settings, and Open as administrator |
 | App, first sign-in | `+250` `788 000 001` (Mukamana Jeanne, champion of Twisungane) or `788 000 002` (Mugisha Patrick, field officer), with the phone code `pnpm dev:login` prints. Codes work once, for 30 minutes |
 
 The demo tenant also has Rwanda's locations and seven groups across Gisagara, Huye and Nyanza in every status, for the portal's Groups pages.
 
 `pnpm dev:login` prints all of this again with fresh codes. `pnpm dev:reset` drops the local database and starts again.
 
-Sign in for real: create a tenant and its first admin, then open the portal's setup page with the printed code (password, then an authenticator app):
+Sign in for real: make yourself a platform operator, then create tenants from the portal's platform console (or with `tenant:create`). Each prints a setup code for the portal's setup page (password, then an authenticator app):
 
 ```sh
+pnpm platform:operator --email you@example.com --name "Your Name"   # a platform operator, organisation code PLATFORM (again: a new setup code)
 pnpm tenant:create --code ACME --name "Acme Savings" --admin-name "Jane Admin" --admin-email jane@acme.test
 pnpm admin:code --tenant ACME --email jane@acme.test   # a new setup code (lost password or authenticator)
 pnpm tenant:branding --tenant ACME --logo-on-dark dark.svg --logo-on-light light.svg   # logos (SVG/PNG, under 48 KB)

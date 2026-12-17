@@ -25,6 +25,7 @@
 		"tenant:branding": "tsx --env-file-if-exists=.env src/database/admin-cli.ts tenant:branding",
 		"phone:code": "tsx --env-file-if-exists=.env src/database/admin-cli.ts phone:code",
 		"areas:load": "tsx --env-file-if-exists=.env src/database/admin-cli.ts areas:load",
+		"platform:operator": "tsx --env-file-if-exists=.env src/database/admin-cli.ts platform:operator",
 		"openapi": "nest build && node dist/export-openapi.js openapi.json",
 		"lint": "biome check .",
 		"format": "biome check --write .",
