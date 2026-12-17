@@ -32,6 +32,7 @@ Sign in for real: create a tenant and its first admin, then open the portal's se
 pnpm tenant:create --code ACME --name "Acme Savings" --admin-name "Jane Admin" --admin-email jane@acme.test
 pnpm admin:code --tenant ACME --email jane@acme.test   # a new setup code (lost password or authenticator)
 pnpm tenant:branding --tenant ACME --logo-on-dark dark.svg --logo-on-light light.svg   # logos (SVG/PNG, under 48 KB)
+pnpm tenant:branding --tenant ACME --dashboard-title "Programme overview"   # the portal dashboard's title (default "Dashboard")
 pnpm phone:code --tenant ACME --phone 0788123456 --name "Uwase Diane"   # a phone code for the app (creates a champion if new)
 pnpm areas:load --tenant ACME   # the country's locations (tenant:create does this when data/admin-areas/<country>.json exists)
 ```

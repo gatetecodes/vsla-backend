@@ -4,7 +4,7 @@
  *     --admin-name "Jane Admin" --admin-email jane@example.rw
  *   pnpm admin:code --tenant RDI --email jane@example.rw      (a new setup code: lost password or authenticator)
  * Each prints an 8-digit portal code; the admin opens the portal's setup page, sets a password and enrols TOTP.
- *   pnpm tenant:branding --tenant RDI --logo-on-dark dark.svg --logo-on-light light.svg [--display-name "…"]
+ *   pnpm tenant:branding --tenant RDI --logo-on-dark dark.svg --logo-on-light light.svg [--display-name "…"] [--dashboard-title "…"]
  * stores the logos in the tenant's settings (see `brandingFile`), so the app shows them offline too.
  *   pnpm phone:code --tenant RDI --phone 0788123456 [--name "Uwase Diane" --role champion --group KG-001]
  * prints a 6-digit phone code (30 minutes) for whoever has that phone, creating them first if --name is given
@@ -52,6 +52,7 @@ async function main() {
 			'logo-on-dark': { type: 'string' },
 			'logo-on-light': { type: 'string' },
 			'display-name': { type: 'string' },
+			'dashboard-title': { type: 'string' },
 			phone: { type: 'string' },
 			role: { type: 'string', default: 'champion' },
 			group: { type: 'string' },
@@ -123,12 +124,14 @@ async function main() {
 			);
 		} else if (command === 'tenant:branding') {
 			const code = a.tenant?.trim().toUpperCase();
-			if (!code) throw new Error('needs --tenant, and --logo-on-dark, --logo-on-light or --display-name');
+			if (!code) throw new Error('needs --tenant, and --logo-on-dark, --logo-on-light, --display-name or --dashboard-title');
 			const branding: Record<string, string> = {};
 			if (a['logo-on-dark']) branding.logoOnDarkUrl = await brandingFile(a['logo-on-dark']);
 			if (a['logo-on-light']) branding.logoOnLightUrl = await brandingFile(a['logo-on-light']);
 			if (a['display-name']) branding.displayName = a['display-name'].trim();
-			if (!Object.keys(branding).length) throw new Error('nothing to change: give --logo-on-dark, --logo-on-light or --display-name');
+			if (a['dashboard-title']) branding.dashboardTitle = a['dashboard-title'].trim();
+			if (!Object.keys(branding).length)
+				throw new Error('nothing to change: give --logo-on-dark, --logo-on-light, --display-name or --dashboard-title');
 			const [t] = await db
 				.update(tenants)
 				.set({

@@ -78,7 +78,8 @@ async function devLogins(url: string, pii: PiiService) {
 					.values({ id: p.id, tenantId: DEMO.tenantId, ...login })
 					.onConflictDoUpdate({ target: users.id, set: login });
 			}
-			const branding: Record<string, string> = {};
+			// RDI's own name for the portal dashboard (TOR §3–4); another tenant sets its own or gets "Dashboard".
+			const branding: Record<string, string> = { dashboardTitle: 'Adaptive Management' };
 			for (const [key, file] of [
 				['logoOnDarkUrl', 'logo-on-dark.svg'],
 				['logoOnLightUrl', 'logo-on-light.svg'],

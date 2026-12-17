@@ -17,6 +17,8 @@ export const tenantProfileSchema = z.object({
 		logoOnDarkUrl: z.url().optional(),
 		/** For the grey pages (PIN unlock, portal). */
 		logoOnLightUrl: z.url().optional(),
+		/** The portal dashboard's title in the organisation's own words (RDI: "Adaptive Management"); "Dashboard" without it. */
+		dashboardTitle: z.string().optional(),
 	}),
 	security: z.object({
 		/** How long the app may be unlocked with a PIN alone before it must reach the server once. */

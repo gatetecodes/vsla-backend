@@ -5,7 +5,13 @@ import type { TenantProfile } from './identity.schemas.js';
 /** The parts of `tenants.settings` identity reads, with the defaults that apply until a tenant sets them. */
 const settingsSchema = z.object({
 	branding: z
-		.object({ displayName: z.string().optional(), logoOnDarkUrl: z.url().optional(), logoOnLightUrl: z.url().optional() })
+		.object({
+			displayName: z.string().optional(),
+			logoOnDarkUrl: z.url().optional(),
+			logoOnLightUrl: z.url().optional(),
+			// A bad title only loses itself, not the logos.
+			dashboardTitle: z.string().trim().min(1).max(60).optional().catch(undefined),
+		})
 		.catch({}),
 	security: z
 		.object({
@@ -30,6 +36,7 @@ export function tenantProfile(t: typeof tenants.$inferSelect): TenantProfile {
 			displayName: s.branding.displayName ?? t.name,
 			...(s.branding.logoOnDarkUrl ? { logoOnDarkUrl: s.branding.logoOnDarkUrl } : {}),
 			...(s.branding.logoOnLightUrl ? { logoOnLightUrl: s.branding.logoOnLightUrl } : {}),
+			...(s.branding.dashboardTitle ? { dashboardTitle: s.branding.dashboardTitle } : {}),
 		},
 		security: { offlineGraceDays: s.security.offlineGraceDays, autoLockMinutes: s.security.autoLockMinutes },
 		adminLevels: s.areas.levels,
