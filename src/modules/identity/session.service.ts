@@ -10,6 +10,7 @@ import { ScopeService } from '../../common/auth/scope.service.js';
 import { ACCESS_TTL, TokenService } from '../../common/auth/token.service.js';
 import { matchTotp, newTotpSecret, otpauthUri } from '../../common/auth/totp.js';
 import { newId } from '../../common/ids.js';
+import { normalisePhone } from '../../common/phone.js';
 import { PiiService } from '../../common/pii.service.js';
 import type { Env } from '../../config/env.js';
 import { TenantDb, type Tx } from '../../database/database.module.js';
@@ -57,7 +58,12 @@ export class SessionService {
 	/** First sign-in on a phone (screen 02): phone + code from staff, and the public half of a key made on the phone. */
 	async activate(req: z.infer<typeof activateRequestSchema>): Promise<z.infer<typeof activateResponseSchema>> {
 		if (Buffer.from(req.publicKey, 'base64url').length !== 32) throw new BadRequestException({ code: 'invalid_key' });
-		const used = await this.db.directory.transaction((tx) => consumeCode(tx, this.keys, 'device', req.phone, req.code));
+		const used = await this.db.directory.transaction(async (tx) => {
+			// The app sends the full number; a local one ("0788…") is read in each tenant's country.
+			const countries = (await tx.selectDistinct({ country: tenants.country }).from(tenants)).map((t) => t.country);
+			const readings = [normalisePhone(req.phone), ...countries.map((c) => normalisePhone(req.phone, c))];
+			return consumeCode(tx, this.keys, 'device', [...new Set(readings.filter((r): r is string => r !== null))], req.code);
+		});
 		if (!used.ok)
 			throw new BadRequestException({ code: used.reason, message: 'The code is wrong, used or expired. Ask staff for a new one.' });
 
@@ -184,7 +190,7 @@ export class SessionService {
 	/** First portal visit: the code from an admin sets the password; TOTP enrolment follows. */
 	async setup(req: z.infer<typeof setupRequestSchema>): Promise<LoginResponse> {
 		const tenant = await this.tenantByCode(req.tenantCode);
-		const used = await this.db.directory.transaction((tx) => consumeCode(tx, this.keys, 'portal', req.email, req.code));
+		const used = await this.db.directory.transaction((tx) => consumeCode(tx, this.keys, 'portal', [req.email], req.code));
 		if (!used.ok || used.tenantId !== tenant.id) {
 			throw new BadRequestException({ code: used.ok ? 'invalid_code' : used.reason, message: 'The code is wrong, used or expired.' });
 		}

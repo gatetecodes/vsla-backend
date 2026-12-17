@@ -13,10 +13,12 @@ const settingsSchema = z.object({
 			autoLockMinutes: z.number().int().min(1).max(60).catch(5),
 		})
 		.catch({ offlineGraceDays: 30, autoLockMinutes: 5 }),
+	/** Written by `pnpm areas:load` with the country's location tree. */
+	areas: z.object({ levels: z.array(z.record(z.string(), z.string())).catch([]) }).catch({ levels: [] }),
 });
 
 export function tenantProfile(t: typeof tenants.$inferSelect): TenantProfile {
-	const s = settingsSchema.parse({ branding: {}, security: {}, ...(t.settings as object) });
+	const s = settingsSchema.parse({ branding: {}, security: {}, areas: {}, ...(t.settings as object) });
 	return {
 		id: t.id,
 		code: t.code,
@@ -30,5 +32,6 @@ export function tenantProfile(t: typeof tenants.$inferSelect): TenantProfile {
 			...(s.branding.logoOnLightUrl ? { logoOnLightUrl: s.branding.logoOnLightUrl } : {}),
 		},
 		security: { offlineGraceDays: s.security.offlineGraceDays, autoLockMinutes: s.security.autoLockMinutes },
+		adminLevels: s.areas.levels,
 	};
 }

@@ -32,6 +32,7 @@ COPY --from=build --chown=app:app /src/vsla-api/package.json ./
 COPY --from=build --chown=app:app /src/vsla-api/node_modules ./node_modules
 COPY --from=build --chown=app:app /src/vsla-api/dist ./dist
 COPY --from=build --chown=app:app /src/vsla-api/drizzle ./drizzle
+COPY --from=build --chown=app:app /src/vsla-api/data ./data
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://127.0.0.1:3000/health/live || exit 1

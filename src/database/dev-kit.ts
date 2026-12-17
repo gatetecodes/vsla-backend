@@ -7,17 +7,19 @@
  * Refuses to run in production or against a database that is not on this machine.
  */
 import { existsSync } from 'node:fs';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { hashPassword } from '../common/auth/credentials.js';
 import { currentStep, totpAt } from '../common/auth/totp.js';
+import { newId } from '../common/ids.js';
+import { formatPhone } from '../common/phone.js';
 import { PiiService } from '../common/pii.service.js';
 import { codeKeys, issueCode } from '../modules/identity/codes.js';
 import { brandingFile } from './branding.js';
 import { runMigrations } from './migrate.js';
 import { ensureAppRole } from './roles.js';
-import { tenants, users } from './schema/index.js';
+import { adminAreas, groups, tenants, userGroups, users } from './schema/index.js';
 import { DEMO, seed } from './seed.js';
 
 /** Every demo staff member's password. */
@@ -25,12 +27,13 @@ export const DEV_PASSWORD = 'rdi-demo-password';
 /** One authenticator entry signs in every demo staff member (`pnpm dev:login` prints the current code too). */
 export const DEV_TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 
+/** Phones in the stored form (calling code + number); the app shows +250 and takes the rest. */
 type Person = { id: string; name: string; role: string; email?: string; phone?: string };
 const PEOPLE: Person[] = [
 	{ id: DEMO.admin, name: 'Demo admin', role: 'admin', email: 'admin@rdi.test' },
 	{ id: DEMO.programmeStaff, name: 'Programme officer', role: 'programme_staff', email: 'programme@rdi.test' },
-	{ id: DEMO.fieldOfficer, name: 'Mugisha Patrick', role: 'field_officer', email: 'officer@rdi.test', phone: '0788000002' },
-	{ id: DEMO.champion, name: 'Mukamana Jeanne', role: 'champion', phone: '0788000001' },
+	{ id: DEMO.fieldOfficer, name: 'Mugisha Patrick', role: 'field_officer', email: 'officer@rdi.test', phone: '250788000002' },
+	{ id: DEMO.champion, name: 'Mukamana Jeanne', role: 'champion', phone: '250788000001' },
 ];
 
 const LOGOS = new URL('../../../vsla-infra/tenants/rdi/', import.meta.url);
@@ -130,8 +133,70 @@ ${PEOPLE.filter((p) => p.email)
   Or add this secret to any authenticator app once: ${DEV_TOTP_SECRET}
 
 App  first sign-in (codes work once, for 30 minutes; run pnpm dev:login for new ones)
-${codes.map(({ person, code }) => `  ${person.phone}   code ${code}   ${person.name}, ${role(person.role)}`).join('\n')}
+${codes.map(({ person, code }) => `  ${formatPhone(person.phone as string)}   code ${code}   ${person.name}, ${role(person.role)}`).join('\n')}
 `);
+	} finally {
+		await pool.end();
+	}
+}
+
+/** More groups for the portal's list, filters and paging; Twisungane comes from the seed. Placed by district and sector. */
+const DEMO_GROUPS = [
+	{ code: 'AB01', name: 'Abishyizehamwe', district: 'Gisagara', sector: 'Save', status: 'active', day: 2, time: '09:00', officer: true },
+	{ code: 'TU01', name: 'Turwanyubukene', district: 'Gisagara', sector: 'Ndora', status: 'active', day: 5, time: '15:00', officer: true },
+	{ code: 'DU01', name: 'Dufatanye', district: 'Gisagara', sector: 'Kansi', status: 'setup', day: 3, time: '10:00', officer: true },
+	{ code: 'IM01', name: 'Imbere Heza', district: 'Huye', sector: 'Tumba', status: 'active', day: 1, time: '14:30', officer: false },
+	{
+		code: 'TE01',
+		name: 'Twiteze Imbere',
+		district: 'Nyanza',
+		sector: 'Busasamana',
+		status: 'setup',
+		day: 6,
+		time: '08:30',
+		officer: false,
+	},
+	{ code: 'KU01', name: 'Kundwa', district: 'Huye', sector: 'Ngoma', status: 'closed', day: 4, time: '16:00', officer: false },
+] as const;
+
+async function demoGroups(url: string) {
+	const pool = new pg.Pool({ connectionString: url, max: 1 });
+	const db = drizzle(pool);
+	try {
+		await db.transaction(async (tx) => {
+			await tx.execute(sql`select set_config('app.tenant_id', ${DEMO.tenantId}, true)`);
+			const child = async (parentId: string | null, name?: string) => {
+				const [a] = await tx
+					.select({ id: adminAreas.id })
+					.from(adminAreas)
+					.where(and(parentId ? eq(adminAreas.parentId, parentId) : eq(adminAreas.level, 2), name ? eq(adminAreas.name, name) : undefined))
+					.orderBy(adminAreas.name)
+					.limit(1);
+				if (!a) throw new Error(`demo location ${name ?? 'below'} is missing`);
+				return a.id;
+			};
+			for (const g of DEMO_GROUPS) {
+				const [exists] = await tx.select({ id: groups.id }).from(groups).where(eq(groups.code, g.code));
+				if (exists) continue;
+				const sector = await child(await child(null, g.district), g.sector);
+				const village = await child(await child(sector));
+				const id = newId();
+				await tx.insert(groups).values({
+					id,
+					tenantId: DEMO.tenantId,
+					programmeId: DEMO.programmeId,
+					code: g.code,
+					name: g.name,
+					adminAreaId: village,
+					meetingFrequency: 'weekly',
+					meetingDay: g.day,
+					meetingTime: g.time,
+					status: g.status,
+					fieldOfficerUserId: g.officer ? DEMO.fieldOfficer : null,
+				});
+				if (g.officer) await tx.insert(userGroups).values({ tenantId: DEMO.tenantId, userId: DEMO.fieldOfficer, groupId: id });
+			}
+		});
 	} finally {
 		await pool.end();
 	}
@@ -146,7 +211,10 @@ async function setup(url: string) {
 	}
 	await seed(url);
 	await devLogins(url, new PiiService({ get: () => env('PII_KEY') } as never));
-	console.log(`demo tenant ${DEMO.tenantCode} ready: group Twisungane, ${DEMO.members.length} members, staff and phone logins`);
+	await demoGroups(url);
+	console.log(
+		`demo tenant ${DEMO.tenantCode} ready: Rwanda's locations, ${DEMO_GROUPS.length + 1} groups (Twisungane has ${DEMO.members.length} members), staff and phone logins`,
+	);
 	await printLogins(url);
 }
 

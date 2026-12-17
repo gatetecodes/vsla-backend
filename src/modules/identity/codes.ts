@@ -1,7 +1,8 @@
 import { and, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { deriveKey, hmac, normaliseEmail, normalisePhone, randomCode, safeEqual } from '../../common/auth/credentials.js';
+import { deriveKey, hmac, normaliseEmail, randomCode, safeEqual } from '../../common/auth/credentials.js';
 import { newId } from '../../common/ids.js';
+import { normalisePhone } from '../../common/phone.js';
 import { activationCodes } from '../../database/schema/index.js';
 
 /**
@@ -30,7 +31,10 @@ export const codeKeys = (master: Buffer): CodeKeys => ({
 	code: deriveKey(master, 'activation-code'),
 });
 
-/** The lookup key for a phone (device codes) or email (portal codes); null if the value cannot be one. */
+/**
+ * The lookup key for a phone (device codes) or email (portal codes); null if the value cannot be one. A phone must carry
+ * its country code (`250788123456`): callers read local numbers in the tenant's country first (`normalisePhone`).
+ */
 export function lookupHash(keys: CodeKeys, purpose: CodePurpose, value: string): string | null {
 	const norm = purpose === 'device' ? normalisePhone(value) : normaliseEmail(value);
 	return norm ? hmac(keys.lookup, `${purpose}:${norm}`) : null;
@@ -70,21 +74,21 @@ export type ConsumeResult =
 	| { ok: true; tenantId: string; userId: string }
 	| { ok: false; reason: 'invalid_code' | 'code_expired' | 'too_many_attempts' };
 
-/** Checks a code and marks it used, exactly once even under concurrent requests. */
+/** Checks a code and marks it used, exactly once even under concurrent requests. `lookupValues`: every reading of what was typed. */
 export async function consumeCode(
 	q: Q,
 	keys: CodeKeys,
 	purpose: CodePurpose,
-	lookupValue: string,
+	lookupValues: string[],
 	code: string,
 	now = new Date(),
 ): Promise<ConsumeResult> {
-	const lookup = lookupHash(keys, purpose, lookupValue);
-	if (!lookup) return { ok: false, reason: 'invalid_code' };
+	const lookups = [...new Set(lookupValues.map((v) => lookupHash(keys, purpose, v)).filter((h): h is string => h !== null))];
+	if (!lookups.length) return { ok: false, reason: 'invalid_code' };
 	const rows = await q
 		.select()
 		.from(activationCodes)
-		.where(and(eq(activationCodes.lookupHash, lookup), eq(activationCodes.purpose, purpose), isNull(activationCodes.usedAt)))
+		.where(and(inArray(activationCodes.lookupHash, lookups), eq(activationCodes.purpose, purpose), isNull(activationCodes.usedAt)))
 		.orderBy(desc(activationCodes.createdAt))
 		.limit(5);
 	const match = rows.find((r) => safeEqual(r.codeHash, codeHash(keys, r.id, code)));

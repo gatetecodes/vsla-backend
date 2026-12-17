@@ -9,16 +9,20 @@
  *   pnpm phone:code --tenant RDI --phone 0788123456 [--name "Uwase Diane" --role champion --group KG-001]
  * prints a 6-digit phone code (30 minutes) for whoever has that phone, creating them first if --name is given
  * (a champion joins --group, or the tenant's first group). Staff normally do this from the portal's Users page.
+ *   pnpm areas:load --tenant RDI
+ * loads the tenant country's locations (data/admin-areas/<country>.json; tenant:create does this too) for group addresses.
  * Everything else (more staff, groups, champions) is done in the portal.
  */
 import { parseArgs } from 'node:util';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { normaliseEmail, normalisePhone } from '../common/auth/credentials.js';
+import { normaliseEmail } from '../common/auth/credentials.js';
 import { newId } from '../common/ids.js';
+import { normalisePhone } from '../common/phone.js';
 import { PiiService } from '../common/pii.service.js';
 import { codeKeys, issueCode } from '../modules/identity/codes.js';
+import { loadAdminAreas } from './admin-areas.js';
 import { brandingFile } from './branding.js';
 import * as schema from './schema/index.js';
 
@@ -78,9 +82,17 @@ async function main() {
 				await tx.execute(sql`select set_config('app.tenant_id', ${tenantId}, true)`);
 				const userId = newId();
 				await tx.insert(users).values({ id: userId, tenantId, name: a['admin-name'] as string, role: 'admin', email });
-				return { tenantId, ...(await issueCode(tx, keys, { tenantId, userId, purpose: 'portal', lookupValue: email })) };
+				// No data file for the country yet: the tenant starts without locations.
+				const areas = await loadAdminAreas(tx, tenantId).catch((e: NodeJS.ErrnoException) => {
+					if (e.code === 'ENOENT') return null;
+					throw e;
+				});
+				return { tenantId, areas, ...(await issueCode(tx, keys, { tenantId, userId, purpose: 'portal', lookupValue: email })) };
 			});
 			console.log(`tenant ${code} created (${result.tenantId})`);
+			console.log(
+				result.areas ? `${result.areas.loaded} locations loaded for ${result.areas.country}` : `no location data for ${a.country}`,
+			);
 			console.log(`admin setup code for ${email}: ${result.code} (valid until ${result.expiresAt.toISOString()})`);
 		} else if (command === 'admin:code') {
 			const code = a.tenant?.trim().toUpperCase();
@@ -98,6 +110,17 @@ async function main() {
 				return issueCode(tx, keys, { tenantId: t.id, userId: u.id, purpose: 'portal', lookupValue: email });
 			});
 			console.log(`setup code for ${email}: ${result.code} (valid until ${result.expiresAt.toISOString()})`);
+		} else if (command === 'areas:load') {
+			const code = a.tenant?.trim().toUpperCase();
+			if (!code) throw new Error('needs --tenant');
+			const [t] = await db.select({ id: tenants.id }).from(tenants).where(eq(tenants.code, code));
+			if (!t) throw new Error(`no tenant ${code}`);
+			const r = await db.transaction((tx) => loadAdminAreas(tx, t.id));
+			console.log(
+				r.loaded
+					? `${code}: ${r.loaded} locations loaded for ${r.country}`
+					: `${code} already has ${r.existing} locations for ${r.country}`,
+			);
 		} else if (command === 'tenant:branding') {
 			const code = a.tenant?.trim().toUpperCase();
 			if (!code) throw new Error('needs --tenant, and --logo-on-dark, --logo-on-light or --display-name');
@@ -117,27 +140,26 @@ async function main() {
 			console.log(`tenant ${code}: branding updated (${Object.keys(branding).join(', ')})`);
 		} else if (command === 'phone:code') {
 			const code = a.tenant?.trim().toUpperCase();
-			const wanted = a.phone ? normalisePhone(a.phone) : null;
-			if (!code || !a.phone || !wanted) throw new Error('needs --tenant and a full --phone');
+			if (!code || !a.phone) throw new Error('needs --tenant and --phone');
 			if (!['champion', 'field_officer'].includes(a.role as string)) throw new Error('--role is champion or field_officer');
 			const pii = new PiiService({ get: () => env('PII_KEY') } as never);
 			const result = await db.transaction(async (tx) => {
-				const [t] = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.code, code));
+				const [t] = await tx.select({ id: tenants.id, country: tenants.country }).from(tenants).where(eq(tenants.code, code));
 				if (!t) throw new Error(`no tenant ${code}`);
+				const wanted = normalisePhone(a.phone as string, t.country);
+				if (!wanted) throw new Error(`${a.phone} is not a mobile number in ${t.country}`);
 				await tx.execute(sql`select set_config('app.tenant_id', ${t.id}, true)`);
 				const withPhones = await tx
 					.select({ id: users.id, name: users.name, role: users.role, phone: users.phone })
 					.from(users)
 					.where(and(eq(users.tenantId, t.id), sql`${users.phone} is not null`));
-				let user = withPhones.find((u) => u.phone && normalisePhone(pii.decrypt(u.phone)) === wanted);
+				let user = withPhones.find((u) => u.phone && normalisePhone(pii.decrypt(u.phone), t.country) === wanted);
 				if (user && !['champion', 'field_officer'].includes(user.role))
 					throw new Error(`${user.name} is ${user.role}: phones are for champions and field officers`);
 				if (!user) {
 					if (!a.name) throw new Error(`nobody in ${code} has that phone; add --name to create them`);
 					const id = newId();
-					await tx
-						.insert(users)
-						.values({ id, tenantId: t.id, name: a.name.trim(), role: a.role as string, phone: pii.encrypt(a.phone as string) });
+					await tx.insert(users).values({ id, tenantId: t.id, name: a.name.trim(), role: a.role as string, phone: pii.encrypt(wanted) });
 					if (a.role === 'champion') {
 						const [g] = a.group
 							? await tx.select({ id: groups.id }).from(groups).where(eq(groups.code, a.group))
@@ -147,12 +169,12 @@ async function main() {
 					}
 					user = { id, name: a.name.trim(), role: a.role as string, phone: null };
 				}
-				const issued = await issueCode(tx, keys, { tenantId: t.id, userId: user.id, purpose: 'device', lookupValue: a.phone as string });
+				const issued = await issueCode(tx, keys, { tenantId: t.id, userId: user.id, purpose: 'device', lookupValue: wanted });
 				return { ...issued, name: user.name };
 			});
 			console.log(`phone code for ${result.name} (${a.phone}): ${result.code} (valid until ${result.expiresAt.toISOString()})`);
 		} else {
-			throw new Error('commands: tenant:create, admin:code, tenant:branding, phone:code');
+			throw new Error('commands: tenant:create, admin:code, tenant:branding, phone:code, areas:load');
 		}
 	} finally {
 		await pool.end();

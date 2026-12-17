@@ -4,10 +4,14 @@
  *   MIGRATION_DATABASE_URL=... pnpm db:seed
  */
 import { SAMPLE_CONSTITUTION } from '@vsla/rules';
-import { sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { constitutions, cycles, groups, members, programmes, tenants, userGroups, users } from './schema/index.js';
+import { loadAdminAreas } from './admin-areas.js';
+import { adminAreas, constitutions, cycles, groups, members, programmes, tenants, userGroups, users } from './schema/index.js';
+
+/** Twisungane meets in Gisagara, Mamba sector (screen 06). */
+export const DEMO_AREA_PATH = ['Southern Province', 'Gisagara', 'Mamba', 'Mamba'];
 
 export const DEMO = {
 	tenantId: '0193a000-0000-7000-8000-000000000001',
@@ -56,6 +60,22 @@ export async function seed(ownerUrl: string, opts: { tenantId?: string; tenantCo
 				.insert(programmes)
 				.values({ id: id(DEMO.programmeId), tenantId, name: 'VSLA digitisation pilot' })
 				.onConflictDoNothing();
+			await loadAdminAreas(tx, tenantId);
+			let parentId: string | null = null;
+			for (const name of DEMO_AREA_PATH) {
+				const [a]: { id: string }[] = await tx
+					.select({ id: adminAreas.id })
+					.from(adminAreas)
+					.where(and(parentId ? eq(adminAreas.parentId, parentId) : isNull(adminAreas.parentId), eq(adminAreas.name, name)));
+				if (!a) throw new Error(`demo location ${name} is missing`);
+				parentId = a.id;
+			}
+			const [village] = await tx
+				.select({ id: adminAreas.id })
+				.from(adminAreas)
+				.where(eq(adminAreas.parentId, parentId as string))
+				.orderBy(adminAreas.name)
+				.limit(1);
 			await tx
 				.insert(groups)
 				.values({
@@ -66,9 +86,21 @@ export async function seed(ownerUrl: string, opts: { tenantId?: string; tenantCo
 					name: 'Twisungane',
 					meetingFrequency: 'weekly',
 					meetingDay: 4,
+					meetingTime: '14:00',
+					adminAreaId: village?.id ?? null,
+					fieldOfficerUserId: id(DEMO.fieldOfficer),
 					status: 'active',
 				})
 				.onConflictDoNothing();
+			// Databases seeded before groups had a place and a field officer.
+			await tx
+				.update(groups)
+				.set({
+					adminAreaId: sql`coalesce(${groups.adminAreaId}, ${village?.id ?? null}::uuid)`,
+					meetingTime: sql`coalesce(${groups.meetingTime}, '14:00')`,
+					fieldOfficerUserId: sql`coalesce(${groups.fieldOfficerUserId}, ${id(DEMO.fieldOfficer)}::uuid)`,
+				})
+				.where(eq(groups.id, groupId));
 			await tx
 				.insert(cycles)
 				.values({ id: id(DEMO.cycleId), tenantId, groupId, number: 2, startsOn: '2026-07-02' })

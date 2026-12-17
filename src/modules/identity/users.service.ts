@@ -4,14 +4,15 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { z } from 'zod';
 import { revokedDeviceKey } from '../../common/auth/auth.guard.js';
-import { normaliseEmail, normalisePhone } from '../../common/auth/credentials.js';
+import { normaliseEmail } from '../../common/auth/credentials.js';
 import type { Principal, Role } from '../../common/auth/principal.js';
 import { ScopeService } from '../../common/auth/scope.service.js';
 import { newId } from '../../common/ids.js';
+import { normalisePhone } from '../../common/phone.js';
 import { PiiService } from '../../common/pii.service.js';
 import type { Env } from '../../config/env.js';
 import { TenantDb, type Tx } from '../../database/database.module.js';
-import { devices, groups, userGroups, users } from '../../database/schema/index.js';
+import { devices, groups, tenants, userGroups, users } from '../../database/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
 import { REDIS } from '../health/redis.provider.js';
 import { type CodeKeys, type CodePurpose, codeKeys, issueCode } from './codes.js';
@@ -30,6 +31,13 @@ export const MANAGES: Record<Role, readonly Role[]> = {
 const REVOCATION_MEMORY_S = 3600;
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+/** Local phone numbers are read in the tenant's country. */
+export async function tenantCountry(tx: Tx, tenantId: string): Promise<string> {
+	const [t] = await tx.select({ country: tenants.country }).from(tenants).where(eq(tenants.id, tenantId));
+	if (!t) throw new NotFoundException();
+	return t.country;
+}
 
 @Injectable()
 export class UsersService {
@@ -51,7 +59,12 @@ export class UsersService {
 			const visible = await this.visibleUserIds(tx, p);
 			if (!visible.length) return [];
 			const rows = await tx.select().from(users).where(inArray(users.id, visible)).orderBy(users.name);
-			const memberships = await tx.select().from(userGroups).where(inArray(userGroups.userId, visible));
+			const memberships = await tx
+				.select({ userId: userGroups.userId, groupId: userGroups.groupId, name: groups.name })
+				.from(userGroups)
+				.innerJoin(groups, eq(groups.id, userGroups.groupId))
+				.where(inArray(userGroups.userId, visible))
+				.orderBy(groups.name);
 			const active = await tx
 				.select({ userId: devices.userId, n: sql<number>`count(*)::int` })
 				.from(devices)
@@ -65,6 +78,7 @@ export class UsersService {
 				hasPhone: u.phone !== null,
 				status: u.status,
 				groupIds: memberships.filter((m) => m.userId === u.id).map((m) => m.groupId),
+				groups: memberships.filter((m) => m.userId === u.id).map((m) => ({ id: m.groupId, name: m.name })),
 				portal: { passwordSet: u.passwordHash !== null, totpEnabled: u.totpEnabledAt !== null },
 				activeDevices: active.find((a) => a.userId === u.id)?.n ?? 0,
 				lastLoginAt: iso(u.lastLoginAt),
@@ -80,7 +94,8 @@ export class UsersService {
 				const found = await tx.select({ id: groups.id }).from(groups).where(inArray(groups.id, req.groupIds));
 				if (found.length !== new Set(req.groupIds).size) throw new BadRequestException({ code: 'unknown_group' });
 			}
-			if (req.phone && !normalisePhone(req.phone)) throw new BadRequestException({ code: 'invalid_phone' });
+			const phone = req.phone ? normalisePhone(req.phone, await tenantCountry(tx, p.tenantId)) : null;
+			if (req.phone && !phone) throw new BadRequestException({ code: 'invalid_phone' });
 			const email = req.email ? normaliseEmail(req.email) : null;
 			if (email) {
 				const [taken] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
@@ -93,7 +108,7 @@ export class UsersService {
 				name: req.name,
 				role: req.role,
 				email,
-				phone: req.phone ? this.pii.encrypt(req.phone) : null,
+				phone: phone ? this.pii.encrypt(phone) : null,
 			});
 			if (req.groupIds.length) {
 				await tx.insert(userGroups).values([...new Set(req.groupIds)].map((groupId) => ({ tenantId: p.tenantId, userId: id, groupId })));
@@ -118,7 +133,9 @@ export class UsersService {
 			if (purpose === 'device') {
 				if (!user.phone) throw new BadRequestException({ code: 'no_phone', message: 'Add a phone number first.' });
 				if (!['champion', 'field_officer'].includes(user.role)) throw new BadRequestException({ code: 'not_an_app_user' });
-				lookupValue = this.pii.decrypt(user.phone);
+				const phone = normalisePhone(this.pii.decrypt(user.phone), await tenantCountry(tx, p.tenantId));
+				if (!phone) throw new BadRequestException({ code: 'invalid_phone' });
+				lookupValue = phone;
 			} else {
 				if (!user.email) throw new BadRequestException({ code: 'no_email', message: 'Add a work email first.' });
 				if (user.role === 'champion') throw new BadRequestException({ code: 'not_a_portal_user' });

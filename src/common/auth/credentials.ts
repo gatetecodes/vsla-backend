@@ -44,13 +44,4 @@ export function safeEqual(a: string, b: string): boolean {
 	return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/**
- * Lookup form of a phone number, the same in every tenant: digits only, last nine (the national significant number
- * in Rwanda and most of the region). "078 812 3456", "+250788123456" and "250788123456" all match.
- */
-export function normalisePhone(phone: string): string | null {
-	const digits = phone.replace(/\D/g, '');
-	return digits.length >= 9 ? digits.slice(-9) : null;
-}
-
 export const normaliseEmail = (email: string): string => email.trim().toLowerCase();

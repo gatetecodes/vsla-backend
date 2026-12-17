@@ -1,4 +1,4 @@
-import { boolean, date, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, tenantId } from './columns.js';
 
 /**
@@ -40,7 +40,7 @@ export const adminAreas = pgTable(
 		name: text('name').notNull(),
 		officialCode: text('official_code'),
 	},
-	(t) => [uniqueIndex('admin_areas_code_uq').on(t.tenantId, t.country, t.officialCode)],
+	(t) => [uniqueIndex('admin_areas_code_uq').on(t.tenantId, t.country, t.officialCode), index('admin_areas_parent_idx').on(t.parentId)],
 );
 
 /** Off by default; `sms` is the switch for member SMS (per tenant, optionally per group). */

@@ -19,7 +19,7 @@ export const groups = pgTable(
 		fieldOfficerUserId: uuid('field_officer_user_id'),
 		createdAt: createdAt(),
 	},
-	(t) => [uniqueIndex('groups_code_uq').on(t.tenantId, t.code)],
+	(t) => [uniqueIndex('groups_code_uq').on(t.tenantId, t.code), index('groups_area_idx').on(t.adminAreaId)],
 );
 
 export const cycles = pgTable(

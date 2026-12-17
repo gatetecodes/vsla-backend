@@ -24,6 +24,8 @@ export const tenantProfileSchema = z.object({
 		/** Lock the app after this long in the background. */
 		autoLockMinutes: z.number().int(),
 	}),
+	/** Names of the location levels, top first, per locale (Rwanda: Province → Village; rw Intara → Umudugudu). */
+	adminLevels: z.array(z.record(z.string(), z.string())),
 });
 export type TenantProfile = z.infer<typeof tenantProfileSchema>;
 
@@ -114,6 +116,7 @@ export const userSchema = z.object({
 	hasPhone: z.boolean(),
 	status: z.string(),
 	groupIds: z.array(uuid),
+	groups: z.array(groupBrief),
 	portal: z.object({ passwordSet: z.boolean(), totpEnabled: z.boolean() }),
 	activeDevices: z.number().int(),
 	lastLoginAt: z.iso.datetime().nullable(),

@@ -20,7 +20,9 @@ pnpm worker:dev                 # notifications queue (second terminal)
 | To try | Sign in with |
 | --- | --- |
 | Portal (`vsla-web`, organisation code `RDI`) | `admin@rdi.test`, `programme@rdi.test` or `officer@rdi.test`, password `rdi-demo-password`, then the authenticator code `pnpm dev:login` prints (or add the printed secret to an authenticator app once) |
-| App, first sign-in | `0788000001` (Mukamana Jeanne, champion of Twisungane) or `0788000002` (Mugisha Patrick, field officer), with the phone code `pnpm dev:login` prints. Codes work once, for 30 minutes |
+| App, first sign-in | `+250` `788 000 001` (Mukamana Jeanne, champion of Twisungane) or `788 000 002` (Mugisha Patrick, field officer), with the phone code `pnpm dev:login` prints. Codes work once, for 30 minutes |
+
+The demo tenant also has Rwanda's locations and seven groups across Gisagara, Huye and Nyanza in every status, for the portal's Groups pages.
 
 `pnpm dev:login` prints all of this again with fresh codes. `pnpm dev:reset` drops the local database and starts again.
 
@@ -31,6 +33,7 @@ pnpm tenant:create --code ACME --name "Acme Savings" --admin-name "Jane Admin" -
 pnpm admin:code --tenant ACME --email jane@acme.test   # a new setup code (lost password or authenticator)
 pnpm tenant:branding --tenant ACME --logo-on-dark dark.svg --logo-on-light light.svg   # logos (SVG/PNG, under 48 KB)
 pnpm phone:code --tenant ACME --phone 0788123456 --name "Uwase Diane"   # a phone code for the app (creates a champion if new)
+pnpm areas:load --tenant ACME   # the country's locations (tenant:create does this when data/admin-areas/<country>.json exists)
 ```
 
 Logos are stored inline in the tenant's settings, so the app shows them offline. RDI's are in `../vsla-infra/tenants/rdi/`.
@@ -55,6 +58,7 @@ curl -s localhost:3000/v1/auth/dev-token -H 'content-type: application/json' \
 | File storage through your `upload-r2-assets` Worker (non-personal files only) | `src/modules/storage` | Done |
 | Hash-chained audit log | `src/modules/audit` | Done: sign-ins (and failures), password and TOTP set-up, users created, codes issued, devices activated and revoked |
 | Identity: phone activation with staff codes and an Ed25519 device key; 15-minute app tokens minted only from assertions signed with that key; device revocation effective on the next request; portal sign-in with password and TOTP (RFC 6238); users and devices with per-role management rules; `tenant:create`, `admin:code`, `tenant:branding` and `phone:code` commands | `src/modules/identity`, `src/common/auth` | Done, tested (13 e2e) |
+| Groups: paged list with filters (name or code, status, any level of place, field officer, programme), register, read and change a group; location and programme lookups; phones in one stored form (`src/common/phone.ts`, mobile numbers only, read in the tenant's country) | `src/modules/groups`, `src/database/admin-areas.ts`, `data/admin-areas` | Done, tested (11 e2e) |
 | Auth: JWT guard, roles, group scope | `src/common/auth` | Done |
 | Loans approval, cycles and share-out, corrections (maker-checker), reporting schema, statements (PDF + QR), integrations | — | Next, in the weeks 6–9 build |
 

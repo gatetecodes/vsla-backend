@@ -1,13 +1,4 @@
-import {
-	DUMMY_PASSWORD_HASH,
-	deriveKey,
-	hashPassword,
-	hmac,
-	normaliseEmail,
-	normalisePhone,
-	randomCode,
-	verifyPassword,
-} from './credentials.js';
+import { DUMMY_PASSWORD_HASH, deriveKey, hashPassword, hmac, normaliseEmail, randomCode, verifyPassword } from './credentials.js';
 import { base32Decode, base32Encode, matchTotp, otpauthUri, totpAt } from './totp.js';
 
 describe('passwords', () => {
@@ -31,9 +22,7 @@ describe('codes and lookups', () => {
 		expect(randomCode(16, 'hex')).toMatch(/^[0-9a-f]{16}$/);
 	});
 
-	it('matches a phone however it is written', () => {
-		for (const p of ['078 812 3456', '+250 788 123 456', '250788123456', '0788-123-456']) expect(normalisePhone(p)).toBe('788123456');
-		expect(normalisePhone('12345')).toBeNull();
+	it('normalises an email', () => {
 		expect(normaliseEmail('  Alice@RDI.rw ')).toBe('alice@rdi.rw');
 	});
 
