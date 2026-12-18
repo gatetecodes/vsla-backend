@@ -27,6 +27,18 @@ export function normalisePhone(value: string, defaultCountry?: string): string |
 	return null;
 }
 
+/**
+ * What staff other than administrators see of a phone number (decisions, 18 Dec 2026): the first three and last four digits of the national form,
+ * `250788123456` → `078 *** 3456`, enough to check with the person which number to type in the app. Null if it does
+ * not parse, so a bad stored value never shows in full.
+ */
+export function maskPhone(stored: string): string | null {
+	const parsed = parsePhoneNumberFromString(`+${stored}`);
+	if (!parsed) return null;
+	const digits = parsed.formatNational().replace(/\D/g, '');
+	return digits.length < 8 ? null : `${digits.slice(0, 3)} *** ${digits.slice(-4)}`;
+}
+
 /** For staff screens and logs: `250788123456` → `+250 788 123 456`. Anything that does not parse is shown as stored. */
 export function formatPhone(stored: string): string {
 	return parsePhoneNumberFromString(`+${stored}`)?.formatInternational() ?? stored;

@@ -121,6 +121,10 @@ export const userSchema = z.object({
 	role: z.string(),
 	email: z.string().nullable(),
 	hasPhone: z.boolean(),
+	/** The full number (`+250 788 123 456`), for administrators only: they give the codes and help people sign in. */
+	phone: z.string().nullable(),
+	/** The phone as everyone else sees it, `078 *** 3456`. */
+	phoneHint: z.string().nullable(),
 	status: z.string(),
 	/** A champion's one group; a field officer's portfolio (the groups naming them); empty for everyone else. */
 	groupIds: z.array(uuid),
@@ -159,7 +163,13 @@ export const createUserRequestSchema = z
 	});
 
 export const issueCodeRequestSchema = z.object({ purpose: z.enum(['device', 'portal']) });
-export const issueCodeResponseSchema = z.object({ purpose: z.enum(['device', 'portal']), code: z.string(), expiresAt: z.iso.datetime() });
+export const issueCodeResponseSchema = z.object({
+	purpose: z.enum(['device', 'portal']),
+	code: z.string(),
+	expiresAt: z.iso.datetime(),
+	/** Where the code works: the phone (in full for administrators, else `078 *** 3456`) or the work email for a portal code. */
+	sentTo: z.string().nullable(),
+});
 
 export const deviceSchema = z.object({
 	id: uuid,

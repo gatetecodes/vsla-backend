@@ -70,7 +70,9 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 
 		it('activates a phone with the code, however the number is written, and returns the tenant profile and groups', async () => {
 			userId = await createChampion(admin, '0788 123 456');
-			const code = await deviceCode(admin, userId);
+			const issued = await http().post(`/v1/users/${userId}/codes`).set(as(admin)).send({ purpose: 'device' }).expect(200);
+			expect(issued.body).toMatchObject({ purpose: 'device', sentTo: '+250 788 123 456' });
+			const code = issued.body.code as string;
 			expect(code).toMatch(/^\d{6}$/);
 			const res = await activate('+250788123456', code, key).expect(200);
 			expect(res.body).toMatchObject({
@@ -170,11 +172,23 @@ describe.skipIf(!OWNER)('identity (e2e)', () => {
 			await http().get('/v1/users').set(as(staff)).expect(403);
 			const list = await http().get('/v1/users').set(as(admin)).expect(200);
 			const diane = list.body.users.find((u: { name: string }) => u.name === 'Uwase Diane');
-			expect(diane).toMatchObject({ hasPhone: true, role: 'champion', groupIds: [DEMO.groupId] });
+			// Administrators see the full number (they help people sign in); everyone else only its start and last four digits.
+			expect(diane).toMatchObject({
+				hasPhone: true,
+				phone: '+250 788 123 456',
+				phoneHint: '078 *** 3456',
+				role: 'champion',
+				groupIds: [DEMO.groupId],
+			});
 			// The field officer's portfolio is read from the groups that name them.
 			const patrick = list.body.users.find((u: { id: string }) => u.id === DEMO.fieldOfficer);
 			expect(patrick.groups).toEqual([{ id: DEMO.groupId, name: 'Twisungane' }]);
-			expect(JSON.stringify(list.body)).not.toContain('788123456');
+			const officerView = await http().get('/v1/users').set(as(officer)).expect(200);
+			expect(officerView.body.users.find((u: { name: string }) => u.name === 'Uwase Diane')).toMatchObject({
+				phone: null,
+				phoneHint: '078 *** 3456',
+			});
+			expect(JSON.stringify(officerView.body)).not.toContain('788 123 456');
 			const champion = await t.tokens.sign({ userId: DEMO.champion, tenantId: DEMO.tenantId, role: 'champion' });
 			await http().get('/v1/users').set(as(champion)).expect(403);
 		});

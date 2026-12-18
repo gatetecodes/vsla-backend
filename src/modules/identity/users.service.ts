@@ -9,7 +9,7 @@ import { isAdministrator, type Permission } from '../../common/auth/permissions.
 import type { Principal, Role } from '../../common/auth/principal.js';
 import { ScopeService } from '../../common/auth/scope.service.js';
 import { newId } from '../../common/ids.js';
-import { normalisePhone } from '../../common/phone.js';
+import { formatPhone, maskPhone, normalisePhone } from '../../common/phone.js';
 import { PiiService } from '../../common/pii.service.js';
 import type { Env } from '../../config/env.js';
 import { TenantDb, type Tx } from '../../database/database.module.js';
@@ -86,6 +86,8 @@ export class UsersService {
 				role: u.role,
 				email: u.email,
 				hasPhone: u.phone !== null,
+				phone: u.phone && isAdministrator(p) ? formatPhone(this.pii.decrypt(u.phone)) : null,
+				phoneHint: u.phone ? maskPhone(this.pii.decrypt(u.phone)) : null,
 				status: u.status,
 				groupIds: memberships.filter((m) => m.userId === u.id).map((m) => m.groupId),
 				groups: memberships.filter((m) => m.userId === u.id).map((m) => ({ id: m.groupId, name: m.name })),
@@ -139,7 +141,11 @@ export class UsersService {
 	}
 
 	/** A device code goes to the user's phone number; a portal code to their work email. Retires any earlier code. */
-	async issueCode(p: Principal, userId: string, purpose: CodePurpose): Promise<{ purpose: CodePurpose; code: string; expiresAt: string }> {
+	async issueCode(
+		p: Principal,
+		userId: string,
+		purpose: CodePurpose,
+	): Promise<{ purpose: CodePurpose; code: string; expiresAt: string; sentTo: string | null }> {
 		return this.db.run(p.tenantId, async (tx) => {
 			const user = await this.managedUser(tx, p, userId, 'codes.issue');
 			let lookupValue: string;
@@ -162,7 +168,12 @@ export class UsersService {
 				entity: 'user',
 				entityId: userId,
 			});
-			return { purpose, code: issued.code, expiresAt: issued.expiresAt.toISOString() };
+			return {
+				purpose,
+				code: issued.code,
+				expiresAt: issued.expiresAt.toISOString(),
+				sentTo: purpose === 'device' ? (isAdministrator(p) ? formatPhone(lookupValue) : maskPhone(lookupValue)) : lookupValue,
+			};
 		});
 	}
 

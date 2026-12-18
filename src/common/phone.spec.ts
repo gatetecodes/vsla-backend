@@ -1,4 +1,4 @@
-import { formatPhone, normalisePhone } from './phone.js';
+import { formatPhone, maskPhone, normalisePhone } from './phone.js';
 
 describe('phone numbers', () => {
 	it('reads a number however it is written, in the tenant country when it has no country code', () => {
@@ -24,5 +24,11 @@ describe('phone numbers', () => {
 	it('formats the stored form for staff', () => {
 		expect(formatPhone('250788123456')).toBe('+250 788 123 456');
 		expect(formatPhone('nonsense')).toBe('nonsense');
+	});
+
+	it('shows staff only the start and the last four digits', () => {
+		expect(maskPhone('250788123456')).toBe('078 *** 3456');
+		expect(maskPhone('256772123456')).toBe('077 *** 3456');
+		expect(maskPhone('not a phone')).toBeNull();
 	});
 });
